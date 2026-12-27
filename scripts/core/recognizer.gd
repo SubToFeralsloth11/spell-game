@@ -1,0 +1,231 @@
+class_name Recognizer
+## Reads a finger stroke and says which sigil it is and how cleanly it was drawn.
+
+const N := 32
+const CLOSED := ["gale", "mend", "ward", "meteor", "time", "star", "guardian", "nova"]
+static var _shapes := {}
+static var _templates := {}
+
+
+static func shape(id: String) -> PackedVector2Array:
+	if _shapes.is_empty():
+		_build()
+	return _shapes[id]
+
+
+static func _build() -> void:
+	_shapes["ember"] = PackedVector2Array([Vector2(-1, 0.55), Vector2(1, -0.55)])
+	_shapes["frost"] = PackedVector2Array([Vector2(-0.9, -0.9), Vector2(0, 0.95), Vector2(0.9, -0.9)])
+	_shapes["stone"] = PackedVector2Array([Vector2(-0.9, 0.9), Vector2(0, -0.95), Vector2(0.9, 0.9)])
+	_shapes["storm"] = PackedVector2Array([Vector2(-0.85, -0.9), Vector2(0.85, -0.9), Vector2(-0.85, 0.9), Vector2(0.85, 0.9)])
+	_shapes["ward"] = PackedVector2Array([Vector2(-0.9, -0.9), Vector2(0.9, -0.9), Vector2(0.9, 0.9), Vector2(-0.9, 0.9), Vector2(-0.9, -0.9)])
+	_shapes["meteor"] = PackedVector2Array([Vector2(0, -0.95), Vector2(0.95, 0.8), Vector2(-0.95, 0.8), Vector2(0, -0.95)])
+	var c := PackedVector2Array()
+	for i in 41:
+		var a := i / 40.0 * TAU - PI / 2
+		c.append(Vector2(cos(a), sin(a)) * 0.95)
+	_shapes["gale"] = c
+	var s := PackedVector2Array()
+	for i in 41:
+		var t := i / 40.0
+		if t < 0.5:
+			var a := lerpf(-0.35, -PI * 1.5, t * 2.0)
+			s.append(Vector2(cos(a) * 0.62, -0.47 + sin(a) * 0.47))
+		else:
+			var a := lerpf(-PI / 2, PI - 0.35, (t - 0.5) * 2.0)
+			s.append(Vector2(cos(a) * 0.62, 0.47 + sin(a) * 0.47))
+	_shapes["serpent"] = s
+	var h := PackedVector2Array()
+	for i in 49:
+		var t := i / 48.0 * TAU
+		h.append(Vector2(16.0 * pow(sin(t), 3), -(13.0 * cos(t) - 5.0 * cos(2 * t) - 2.0 * cos(3 * t) - cos(4 * t)) - 2.5) / 16.5)
+	_shapes["mend"] = h
+	var e := PackedVector2Array()
+	for i in 49:
+		var t := i / 48.0 * TAU
+		e.append(Vector2(sin(t), sin(t) * cos(t) * 1.1))
+	_shapes["time"] = e
+	var v := PackedVector2Array()
+	for i in 61:
+		var t := i / 60.0
+		var a := t * TAU * 2.4 - PI / 2
+		v.append(Vector2(cos(a), sin(a)) * (0.08 + 0.92 * t))
+	_shapes["void"] = v
+	var p := PackedVector2Array()
+	for i in 6:
+		var a := -PI / 2 + i * TAU * 2.0 / 5.0
+		p.append(Vector2(cos(a), sin(a)))
+	_shapes["star"] = p
+	_shapes["dragon"] = PackedVector2Array([Vector2(-1, -0.85), Vector2(-0.5, 0.85), Vector2(0, -0.45), Vector2(0.5, 0.85), Vector2(1, -0.85)])
+	_shapes["guardian"] = PackedVector2Array([Vector2(-0.8, -0.95), Vector2(0.8, -0.95), Vector2(-0.8, 0.95), Vector2(0.8, 0.95), Vector2(-0.8, -0.95)])
+	var f := PackedVector2Array()
+	for i in 41:
+		var x := lerpf(1.0, -0.95, sin(i / 40.0 * PI))
+		f.append(Vector2(x, (0.72 if i <= 20 else -0.72) * -sin((x + 0.95) / 1.95 * PI * 1.36)))
+	_shapes["tide"] = f
+	var w := PackedVector2Array()
+	for i in 8:
+		var a := -PI / 2 + i * TAU * 3.0 / 7.0
+		w.append(Vector2(cos(a), sin(a)))
+	_shapes["nova"] = w
+	for id in _shapes:
+		if id == "ember":
+			continue
+		var list := []
+		var base := normalize(resample(_shapes[id], N))
+		var rev := base.duplicate()
+		rev.reverse()
+		for pts in [base, rev]:
+			list.append(pts)
+			if id == "void": # spirals wind either way
+				var mir := PackedVector2Array()
+				for q: Vector2 in pts:
+					mir.append(Vector2(-q.x, q.y))
+				list.append(mir)
+			if id in CLOSED:
+				var open: PackedVector2Array = _shapes[id].duplicate()
+				if pts == rev:
+					open.reverse()
+				for k in range(1, 12):
+					list.append(normalize(resample(_shift(open, k / 12.0), N)))
+		_templates[id] = list
+
+
+static func _shift(loop: PackedVector2Array, f: float) -> PackedVector2Array:
+	var dense := resample(loop, 121)
+	var k := int(f * 120)
+	var out := PackedVector2Array()
+	for i in 121:
+		out.append(dense[(i + k) % 120])
+	return out
+
+
+static func path_len(p: PackedVector2Array) -> float:
+	var l := 0.0
+	for i in range(1, p.size()):
+		l += p[i].distance_to(p[i - 1])
+	return l
+
+
+static func resample(p: PackedVector2Array, n: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var total := path_len(p)
+	if p.size() < 2 or total < 0.0001:
+		for i in n:
+			out.append(p[0] if p.size() > 0 else Vector2.ZERO)
+		return out
+	var step := total / (n - 1)
+	var acc := 0.0
+	var want := 0.0
+	for i in range(1, p.size()):
+		var seg := p[i].distance_to(p[i - 1])
+		while want <= acc + seg + 0.00001 and out.size() < n:
+			out.append(p[i - 1].lerp(p[i], (want - acc) / seg if seg > 0.0 else 0.0))
+			want += step
+		acc += seg
+	while out.size() < n:
+		out.append(p[p.size() - 1])
+	return out
+
+
+static func bounds(p: PackedVector2Array) -> Rect2:
+	var r := Rect2(p[0], Vector2.ZERO)
+	for q in p:
+		r = r.expand(q)
+	return r
+
+
+static func normalize(p: PackedVector2Array) -> PackedVector2Array:
+	var r := bounds(p)
+	var c := r.get_center()
+	var s := r.size / 2.0
+	# Let people draw squashed shapes, but not turn a line into a square.
+	var m := maxf(s.x, s.y)
+	s.x = maxf(s.x, m * 0.4)
+	s.y = maxf(s.y, m * 0.4)
+	var out := PackedVector2Array()
+	for q in p:
+		out.append((q - c) / s)
+	return out
+
+
+static func straightness(p: PackedVector2Array) -> float:
+	var l := path_len(p)
+	return p[0].distance_to(p[p.size() - 1]) / l if l > 0.0 else 0.0
+
+
+static func _best(pts: PackedVector2Array, id: String) -> Dictionary:
+	var best := 9.0
+	var arg: PackedVector2Array
+	for t: PackedVector2Array in _templates[id]:
+		var d := 0.0
+		for i in range(0, N, 2):
+			d += pts[i].distance_to(t[i])
+			if d > best * 16.0:
+				break
+		d /= 16.0
+		if d < best:
+			best = d
+			arg = t
+	return {"d": best, "t": arg}
+
+
+static func quality_of(d: float) -> float:
+	return clampf(1.0 - (d - 0.07) / 0.42, 0.0, 1.0)
+
+
+## Returns {id, q (0..1), dir, ideal (points on the stroke's own box)} or {} if nothing fits.
+static func read(stroke: PackedVector2Array, known: Array) -> Dictionary:
+	if _shapes.is_empty():
+		_build()
+	if stroke.size() < 2 or path_len(stroke) < 34.0:
+		return {}
+	var chord := stroke[stroke.size() - 1] - stroke[0]
+	var st := straightness(stroke)
+	if st > 0.9 and "ember" in known:
+		var ideal := PackedVector2Array()
+		for i in N:
+			ideal.append(stroke[0].lerp(stroke[stroke.size() - 1], i / float(N - 1)))
+		return {"id": "ember", "q": clampf((st - 0.9) / 0.085, 0.0, 1.0), "dir": chord.normalized(), "ideal": ideal}
+	var rs := resample(stroke, N)
+	var pts := normalize(rs)
+	var best := 9.0
+	var id := ""
+	var tpl: PackedVector2Array
+	for k in known:
+		if k == "ember":
+			continue
+		var r := _best(pts, k)
+		if r.d < best:
+			best = r.d
+			id = k
+			tpl = r.t
+	if id == "" or best > 0.47:
+		return {}
+	return {"id": id, "q": quality_of(best), "dir": chord.normalized(), "ideal": _place(rs, tpl), "from": rs}
+
+
+## Scores a stroke against one wanted sigil only (used by shrine trials).
+static func score(stroke: PackedVector2Array, id: String) -> float:
+	if _shapes.is_empty():
+		_build()
+	if stroke.size() < 2 or path_len(stroke) < 34.0:
+		return 0.0
+	if id == "ember":
+		return clampf((straightness(stroke) - 0.9) / 0.085, 0.0, 1.0)
+	return quality_of(_best(normalize(resample(stroke, N)), id).d)
+
+
+static func _place(rs: PackedVector2Array, tpl: PackedVector2Array) -> PackedVector2Array:
+	var r := bounds(rs)
+	var out := PackedVector2Array()
+	for q in tpl:
+		out.append(r.get_center() + q * r.size / 2.0)
+	return out
+
+
+static func grade(q: float) -> String:
+	if q >= 0.84: return "Perfect"
+	if q >= 0.64: return "Great"
+	if q >= 0.38: return "Good"
+	return "Rough"
