@@ -238,6 +238,9 @@ func _update_drops(dt: float) -> void:
 				"gold":
 					G.fx.number(pl + Vector3(0, 1.0, 0), "+%d" % P.add_gold(d.n), Color("ffd34d"), 0.8)
 					Sfx.play("coin", -6.0)
+					if not P.smith_hint and P.gold >= DB.staff_cost(1) and not in_combat():
+						P.smith_hint = true
+						G.hud.banner("You can afford a stronger staff", "Bram the smith works by the anvil in Lanternrest", Color("ffb43a"))
 				"essence":
 					G.fx.number(pl + Vector3(0, 1.3, 0), "+%d" % P.add_essence(d.n), Color("7fe9ff"), 0.8)
 					Sfx.play("pickup", -5.0)

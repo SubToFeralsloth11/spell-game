@@ -34,6 +34,7 @@ var home := Vector3(0, 0, 9)
 var explored := PackedByteArray()
 var started := false
 var finished := false
+var smith_hint := false
 
 
 func _ready() -> void:
@@ -74,10 +75,11 @@ func reset() -> void:
 	explored.resize(24 * 24)
 	started = false
 	finished = false
+	smith_hint = false
 
 
 const FIELDS := ["settings", "level", "xp", "gold", "essence", "spells", "boons", "staves", "staff", "gear", "relics", "equipped", "bosses", "chests", "runes", "waystones",
-	"camps", "reactions", "contracts", "contracts_done", "pending_levels", "stats", "tutorial", "started", "finished"]
+	"camps", "reactions", "contracts", "contracts_done", "pending_levels", "stats", "tutorial", "started", "finished", "smith_hint"]
 
 
 func to_dict() -> Dictionary:
