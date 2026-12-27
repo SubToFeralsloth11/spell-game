@@ -66,7 +66,7 @@ func reset() -> void:
 
 
 func clear_enemies() -> void:
-	for e in enemies:
+	for e: Enemy in enemies:
 		if e is Boss:
 			e.free_parts()
 		e.queue_free()
@@ -89,7 +89,7 @@ func has_mut(id: String) -> bool:
 ## Limits how many monsters may lunge at once, so fights stay readable.
 func token(who: Enemy) -> bool:
 	var c := 0
-	for e in enemies:
+	for e: Enemy in enemies:
 		if e != who and e.state in ["wind", "dash"]:
 			c += 1
 	return c < (2 if P.level < 10 else 3)
@@ -220,7 +220,7 @@ func drop(kind: String, pos: Vector3, amount: int) -> void:
 func _update_drops(dt: float) -> void:
 	var pl := G.player.position + Vector3(0, 0.9, 0)
 	var reach := 11.0 if P.has_relic("magnet") else 4.2
-	for d in drops.duplicate():
+	for d: Dictionary in drops.duplicate():
 		d.t += dt
 		var to: Vector3 = pl - d.p
 		if d.t > 0.45 and to.length() < reach:
@@ -253,7 +253,7 @@ func _update_drops(dt: float) -> void:
 
 
 func draw_drops() -> void:
-	for d in drops:
+	for d: Dictionary in drops:
 		var col: Color = {"gold": Color("ffd34d"), "essence": Color("7fe9ff"), "mote": Color("ff7fa5"), "shard": Color("fff0b0")}[d.k]
 		var big := 1.5 if d.k == "shard" else 1.0
 		G.fx.orb(d.p, Vector3.ZERO, col, 0.85 * big)
@@ -284,7 +284,7 @@ func hazard(shape: String, pos: Vector3, dir: Vector3, size: Vector2, delay: flo
 
 
 func cancel_hazards(e: Enemy) -> void:
-	for h in hazards.duplicate():
+	for h: Hazard in hazards.duplicate():
 		if h.src == e and h.had_src and not h.o.get("lobbed", false):
 			G.fx.tele_free(h.mark)
 			hazards.erase(h)
@@ -305,7 +305,7 @@ func _inside(h: Hazard, p: Vector3, pad := 0.35) -> bool:
 
 func _update_hazards(dt: float) -> void:
 	var slow := 0.22 if G.spells.time_t > 0.0 else 1.0
-	for h in hazards.duplicate():
+	for h: Hazard in hazards.duplicate():
 		h.t += dt * slow
 		G.fx.tele_set(h.mark, h.t / h.dur)
 		var left := h.dur - h.t
@@ -370,7 +370,7 @@ func shockwave(pos: Vector3, spd: float, dmg: float, src: Enemy) -> void:
 
 
 func _update_waves(dt: float) -> void:
-	for w in waves.duplicate():
+	for w: Dictionary in waves.duplicate():
 		w.r += w.v * dt * (0.22 if G.spells.time_t > 0.0 else 1.0)
 		if w.m:
 			w.m.scale = Vector3(w.r * 2.0, 1, w.r * 2.0)
@@ -390,7 +390,7 @@ func update(dt: float) -> void:
 	var pp := G.player.position
 	_safe = Vector2(pp.x, pp.z).length() < 24.0 and boss == null and not rift_on
 	var near := false
-	for e in enemies.duplicate():
+	for e: Enemy in enemies.duplicate():
 		if e.dead:
 			continue
 		e.update(dt)
@@ -438,7 +438,7 @@ func update(dt: float) -> void:
 	var reg := G.world.region_at(pp)
 	if reg != region:
 		region = reg
-		if not rift_on and boss == null:
+		if not rift_on and boss == null and P.tutorial >= 3:
 			var warn := "" if P.level + 3 >= DB.REGION_LEVEL[reg] else "Level %d monsters. Tread softly" % DB.REGION_LEVEL[reg]
 			G.hud.banner(DB.REGIONS[reg], warn, DB.REGION_COLOR[reg])
 	Sfx.music("boss" if boss else ("battle" if rift_on or (enemies.size() > 4 and in_combat()) or event.get("k", "") in ["ambush", "tear"] else DB.REGION_MUSIC[reg]))
@@ -548,7 +548,7 @@ func _scan_pois() -> void:
 			P.explored[i] = 1
 	var best := {}
 	var bd := 5.5
-	for q in G.world.pois:
+	for q: Dictionary in G.world.pois:
 		var d := Vector2(pp.x - q.x, pp.z - q.z).length()
 		if d < 62.0 and not _poi_nodes.has(q.id):
 			_poi_nodes[q.id] = _node_for(q)
@@ -575,7 +575,7 @@ func _scan_pois() -> void:
 		action = {}
 	else:
 		action = _offer(best)
-	if rift_on and floor_clear:
+	if rift_on and floor_clear or P.tutorial < 3:
 		action = {}
 	if P.home == Vector3(0, 0, 9) and P.waystones.is_empty():
 		P.waystones.append(G.world.poi("waystone").id)
@@ -652,7 +652,7 @@ func _camp(q: Dictionary) -> void:
 	P.camps[g] = Time.get_unix_time_from_system()   # one try per visit; cleared below if the player leaves
 	var c := Vector3(q.x, 0, q.z)
 	_pack(c, q.region, 5 + mini(P.level / 5, 3), g, 1.0)
-	for e in enemies:
+	for e: Enemy in enemies:
 		if e.group == g:
 			e.home = e.position
 
@@ -769,7 +769,7 @@ func puzzle_cast(id: String) -> void:
 func try_unlock(id: String) -> bool:
 	var best: Enemy = null
 	var bd := 26.0
-	for e in enemies:
+	for e: Enemy in enemies:
 		if e.dead or e.locks.is_empty() or e.locks[0] != id:
 			continue
 		var d := G.dist(e.position, G.player.position)
@@ -952,7 +952,7 @@ func _event_end(quiet := false) -> void:
 	if event.k == "merchant" and is_instance_valid(event.node):
 		G.fx.burst(event.pos + Vector3(0, 1, 0), Color("ffcf5a"), 16, 6.0, 0.5)
 		event.node.queue_free()
-	for e in enemies.duplicate():
+	for e: Enemy in enemies.duplicate():
 		if e.group == "imp":
 			enemies.erase(e)
 			e.queue_free()
@@ -1009,10 +1009,10 @@ func _boss_down(b: Boss) -> void:
 	b.queue_free()
 	boss = null
 	G.world.storm = 0.4 if rift_on else 0.0
-	for h in hazards:
+	for h: Hazard in hazards:
 		G.fx.tele_free(h.mark)
 	hazards.clear()
-	for e in enemies.duplicate():
+	for e: Enemy in enemies.duplicate():
 		if e.group == "boss":
 			e.damage(e.max_hp * 5.0, "parry", {"raw": true})
 	G.spells.shots = G.spells.shots.filter(func(s): return not s.hostile)

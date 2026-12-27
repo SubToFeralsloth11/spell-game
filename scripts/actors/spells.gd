@@ -68,7 +68,7 @@ func _ready() -> void:
 func clear() -> void:
 	shots.clear()
 	_later.clear()
-	for z in zones:
+	for z: Zone in zones:
 		G.fx.tele_free(z.tele)
 		if z.node:
 			z.node.queue_free()
@@ -144,7 +144,7 @@ func _aim(id: String, dir2: Vector2) -> Vector3:
 	var want := Vector3(dir2.x, 0, dir2.y).normalized() if id == "ember" else Vector3.ZERO
 	var best: Enemy = null
 	var bs := 1e9
-	for e in G.director.enemies:
+	for e: Enemy in G.director.enemies:
 		if e.dead or e.hidden:
 			continue
 		var d := G.dist(e.position, pl.position)
@@ -168,7 +168,7 @@ func _aim(id: String, dir2: Vector2) -> Vector3:
 func nearest(pos: Vector3, rng := 22.0, skip := []) -> Enemy:
 	var best: Enemy = null
 	var bd := rng
-	for e in G.director.enemies:
+	for e: Enemy in G.director.enemies:
 		if e.dead or e.hidden or e in skip:
 			continue
 		var d := G.dist(e.position, pos)
@@ -182,11 +182,11 @@ func nearest(pos: Vector3, rng := 22.0, skip := []) -> Enemy:
 func crowd(reach := 18.0, rad := 5.0) -> Vector3:
 	var best := G.player.position + G.player.face * 7.0
 	var bn := 0.0
-	for e in G.director.enemies:
+	for e: Enemy in G.director.enemies:
 		if e.dead or e.hidden or G.dist(e.position, G.player.position) > reach:
 			continue
 		var c := 0.0
-		for o in G.director.enemies:
+		for o: Enemy in G.director.enemies:
 			if not o.dead and G.dist(o.position, e.position) < rad:
 				c += 3.0 if o.is_boss() else 1.0
 		c -= G.dist(e.position, G.player.position) * 0.02
@@ -198,7 +198,7 @@ func crowd(reach := 18.0, rad := 5.0) -> Vector3:
 
 func area(pos: Vector3, r: float, dmg: float, spell: String, o := {}) -> int:
 	var c := 0
-	for e in G.director.enemies.duplicate():
+	for e: Enemy in G.director.enemies.duplicate():
 		if not e.dead and G.dist(e.position, pos) < r + e.radius:
 			e.damage(dmg, spell, o)
 			if o.has("push") and not e.dead:
@@ -466,7 +466,7 @@ func fire_patch(p: Vector3, r: float, dur: float, dps: float) -> void:
 
 
 func _eclipse(p: Vector3, m: float) -> void:
-	for z in zones:
+	for z: Zone in zones:
 		if z.kind == "void" and G.dist(z.pos, p) < z.r and not z.burning:
 			z.burning = true
 			z.dmg *= 2.2
@@ -519,7 +519,7 @@ func _update_spikes(dt: float) -> void:
 
 func _shots(dt: float) -> void:
 	var slow := 0.22 if time_t > 0.0 else 1.0
-	for s in shots.duplicate():
+	for s: Shot in shots.duplicate():
 		var d := dt * (slow if s.hostile else 1.0)
 		s.life -= d
 		if s.homing > 0.0:
@@ -554,14 +554,14 @@ func _shots(dt: float) -> void:
 
 
 func _friendly(s: Shot) -> bool:
-	for z in zones:
+	for z: Zone in zones:
 		if z.kind == "gale" and s.el == "fire" and not z.burning and G.dist(z.pos, s.pos) < z.r * 0.6:
 			z.burning = true
 			z.dmg *= 2.6 * react("firestorm", z.pos)
 			z.dur += 1.2
 			Sfx.play("meteor", -8.0, 1.6)
 			return true
-	for e in G.director.enemies:
+	for e: Enemy in G.director.enemies:
 		if e.dead or e.hidden or e in s.hit:
 			continue
 		if G.dist(e.position, s.pos) < e.radius + s.r:
@@ -586,7 +586,7 @@ func _friendly(s: Shot) -> bool:
 
 
 func _hostile(s: Shot) -> bool:
-	for z in zones:
+	for z: Zone in zones:
 		if z.kind == "ward" and G.dist(z.pos, s.pos) < z.r:
 			_turn(s, 1.0)
 			return false
@@ -615,7 +615,7 @@ func _turn(s: Shot, k: float) -> void:
 
 
 func _zones(dt: float) -> void:
-	for z in zones.duplicate():
+	for z: Zone in zones.duplicate():
 		z.t += dt
 		z.tick -= dt
 		var gy := G.world.ground(z.pos.x, z.pos.z)
@@ -631,7 +631,7 @@ func _zones(dt: float) -> void:
 					var h := randf() * 3.2
 					var rr := z.r * (0.14 + h * 0.13)
 					G.fx.p(Fx.STREAK, Vector3(z.pos.x + cos(a) * rr, gy + h + 0.2, z.pos.z + sin(a) * rr), Vector3(-sin(a), 0.25, cos(a)) * 9.0, 0.16, 0.05, 0.28, col, 0.0, 0.5, 1.0 if z.burning else 0.55, 8.0)
-				for e in G.director.enemies:
+				for e: Enemy in G.director.enemies:
 					var d := G.dist(e.position, z.pos)
 					if not e.dead and d < z.r and d > 0.6:
 						e.pull(G.dir_to(e.position, z.pos) * 7.0 * dt)
@@ -650,7 +650,7 @@ func _zones(dt: float) -> void:
 					G.player.hp = minf(G.player.hp + P.max_hp() * 0.025 * dt, P.max_hp())
 				if z.tick <= 0.0:
 					z.tick = 0.6
-					for e in G.director.enemies.duplicate():
+					for e: Enemy in G.director.enemies.duplicate():
 						if not e.dead and G.dist(e.position, z.pos) < z.r + e.radius:
 							e.push(G.dir_to(z.pos, e.position) * 9.0)
 							e.damage(z.dmg * 0.2, "ward", {"quiet": true})
@@ -681,7 +681,7 @@ func _zones(dt: float) -> void:
 					var a := randf() * TAU
 					var o := Vector3(cos(a), randf_range(-0.2, 0.5), sin(a)) * z.r * randf_range(0.6, 1.0)
 					G.fx.p(Fx.STREAK, c + o, -o * 1.9 + Vector3(-sin(a), 0, cos(a)) * 3.0, 0.2, 0.03, 0.5, col, 0.0, 0.0, 1.0, 6.0)
-				for e in G.director.enemies:
+				for e: Enemy in G.director.enemies:
 					var d := G.dist(e.position, z.pos)
 					if not e.dead and d < z.r and d > 0.4:
 						e.pull(G.dir_to(e.position, z.pos) * 10.0 * z.q * dt)
@@ -700,7 +700,7 @@ func _zones(dt: float) -> void:
 					var o := z.pos + side * randf_range(-z.r, z.r)
 					o.y = G.world.ground(o.x, o.z) + randf() * 1.6
 					G.fx.p(Fx.SMOKE if i % 3 == 0 else Fx.GLOW, o, z.dir * 7.0 + Vector3(0, randf_range(2, 5), 0), 1.5, 0.5, 0.5, Color("bdf4ff") if i % 2 == 0 else Color("3fb4d8"), 10.0, 0.5, 0.4)
-				for e in G.director.enemies.duplicate():
+				for e: Enemy in G.director.enemies.duplicate():
 					var rel := G.flat(e.position - z.pos)
 					if not e.dead and absf(rel.dot(z.dir)) < 1.6 + e.radius and absf(rel.dot(side)) < z.r + e.radius:
 						e.pull(z.dir * 15.0 * dt)
@@ -708,7 +708,7 @@ func _zones(dt: float) -> void:
 						if P.spell_lv("tide") >= 3 and e.chill < 3 and e.locks.is_empty():
 							e.chill = 3
 							e.chill_t = 4.0
-				for s in shots:
+				for s: Shot in shots:
 					if s.hostile and absf(G.flat(s.pos - z.pos).dot(z.dir)) < 1.5 and absf(G.flat(s.pos - z.pos).dot(side)) < z.r:
 						s.life = 0.0
 			"guardian":
@@ -744,7 +744,7 @@ func _zones(dt: float) -> void:
 				if z.tick <= 0.0:
 					z.tick = 0.17
 					G.fx.add_shake(0.14)
-					for e in G.director.enemies.duplicate():
+					for e: Enemy in G.director.enemies.duplicate():
 						if not e.dead and G.dist(e.position, z.pos) < z.r + e.radius and G.dir_to(z.pos, e.position).angle_to(z.dir) < z.q + 0.12:
 							e.damage(z.dmg, "dragon", {})
 							if P.spell_lv("dragon") >= 3:
@@ -760,7 +760,7 @@ func _zones(dt: float) -> void:
 					G.fx.p(Fx.STREAK, z.pos + o, -o * 2.2 + Vector3(0, 2, 0), 0.3, 0.05, 0.42, Color("fff0b0"), 0.0, 0.0, 1.0, 8.0)
 				if z.t >= z.dur:
 					var c2 := z.pos + Vector3(0, 1, 0)
-					G.fx.p(Fx.GLOW, c2, Vector3.ZERO, z.r * 5.0, z.r, 0.5, Color.WHITE)
+					G.fx.p(Fx.GLOW, c2, Vector3.ZERO, z.r * 2.4, z.r, 0.35, Color("ffe9b0"))
 					for i in 3:
 						G.fx.ring(c2, [Color("ffffff"), Color("ffd98a"), Color("ff8fb1")][i], 1.0 + i, z.r * (1.0 + i * 0.15), 0.6 + i * 0.12)
 					G.fx.burst(c2, Color("ffe9a0"), 50, 30.0, 0.8, 0.9, Fx.STREAK, 4.0)

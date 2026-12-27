@@ -41,7 +41,7 @@ void vertex() {
 			float a = INSTANCE_CUSTOM.y * (t + 1.0);
 			float cs = cos(a), sn = sin(a);
 			v.xy += vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs) * size;
-			v.z += 0.3;
+			v.z += clamp(size * 0.4, 0.3, 6.0);
 		}
 		VERTEX = v;
 	}
@@ -59,7 +59,7 @@ void fragment() {
 	else if (kind == 5.0) { a = smoothstep(1.0, 0.55, r) * 0.7; }
 	else { a = step(length(vec2(quad.x * 2.0, quad.y)) , 0.9); }
 	a *= tint.a * (1.0 - smoothstep(0.55, 1.0, age));
-	vec3 c = mix(tint.rgb, vec3(1.0), core * 0.75 * addk);
+	vec3 c = mix(tint.rgb, vec3(1.0), core * 0.6 * addk);
 	ALBEDO = c * a;
-	ALPHA = a * (1.0 - addk);
+	ALPHA = a * (1.0 - addk * 0.55); // keeps some colour over bright ground
 }

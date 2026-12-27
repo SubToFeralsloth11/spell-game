@@ -1,0 +1,37 @@
+<meta name='viewport' content='width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover'>
+<meta name='apple-mobile-web-app-capable' content='yes'>
+<meta name='mobile-web-app-capable' content='yes'>
+<meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'>
+<meta name='theme-color' content='#0e1b22'>
+<meta name='description' content='Sigilwild: draw sigils to cast spells, keep the beat, and take back a wild island.'>
+<style>
+html, body { background: #0e1b22; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#status { background: #0e1b22 !important; }
+#status-splash { display: none !important; }
+#status-progress { accent-color: #ffb43a; height: 10px; }
+#status::before { content: 'Sigilwild'; font: 700 min(15vw, 84px) Georgia, serif; color: #fff1cf; margin-bottom: 26px; }
+#turn { display: none; position: fixed; inset: 0; z-index: 99; background: #0e1b22; color: #fff1cf; font: 600 22px system-ui, sans-serif; align-items: center; justify-content: center; flex-direction: column; gap: 26px; text-align: center; }
+#turn i { width: 54px; height: 96px; border: 5px solid #ffb43a; border-radius: 12px; animation: tilt 1.8s ease-in-out infinite; }
+@keyframes tilt { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: flex; } }
+@media (prefers-reduced-motion: reduce) { #turn i { animation: none; transform: rotate(-90deg); } }
+</style>
+<script>
+window.swFull = function () {
+	if (!matchMedia('(pointer: coarse)').matches) return;
+	var d = document.documentElement;
+	var f = d.requestFullscreen || d.webkitRequestFullscreen;
+	try {
+		var p = f && f.call(d);
+		if (p && p.then) p.then(function () { return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(function () {});
+	} catch (e) {}
+};
+document.addEventListener('DOMContentLoaded', function () {
+	var t = document.createElement('div');
+	t.id = 'turn';
+	t.innerHTML = '<i></i><span>Turn your phone sideways to play</span>';
+	document.body.appendChild(t);
+});
+document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+</script>

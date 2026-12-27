@@ -174,7 +174,7 @@ func damage(d: float, spell := "", o := {}) -> void:
 		d *= 0.4
 	if stun_t > 0.0 and is_boss():
 		d *= 1.4
-	var crit := randf() < P.crit() and not o.get("quiet", false)
+	var crit = randf() < P.crit() and not o.get("quiet", false)
 	if crit:
 		d *= 2.4 if P.has_relic("lens") else 1.9
 	if not locks.is_empty():
@@ -209,7 +209,7 @@ func _freeze() -> void:
 	Sfx.play("frost", -4.0, 1.3)
 	G.fx.burst(position + Vector3(0, 1, 0), Color("bff4ff"), 9, 4.0, 0.4, 0.5, Fx.SHARD, 6.0, 0.5)
 	if P.has_relic("snowglobe"):
-		for e in G.director.enemies:
+		for e: Enemy in G.director.enemies:
 			if e != self and not e.dead and G.dist(e.position, position) < 4.0:
 				e.chill = maxi(e.chill, 2)
 				e.chill_t = 4.0
@@ -337,7 +337,7 @@ func update(dt: float) -> void:
 
 
 func _separate(dt: float) -> void:
-	for o in G.director.enemies:
+	for o: Enemy in G.director.enemies:
 		if o == self or o.dead:
 			continue
 		var dx: float = position.x - o.position.x
@@ -603,7 +603,7 @@ func _ai_heal(_dt: float) -> void:
 	if cd <= 0.0:
 		cd = randf_range(2.0, 2.8)
 		var hurt: Enemy = null
-		for e in G.director.enemies:
+		for e: Enemy in G.director.enemies:
 			if e != self and not e.dead and e.hp < e.max_hp * 0.85 and G.dist(e.position, position) < 13.0 and not e.is_boss():
 				hurt = e
 		if hurt:
@@ -619,7 +619,10 @@ func _ai_shaman(_dt: float) -> void:
 		"chase":
 			face = _to()
 			var d := _dist()
-			_walk(_to() if d > 10.0 else -_to(), 1.0 if d > 10.0 or d < 6.0 else 0.0)
+			if d > 10.0 or d < 6.0:
+				_walk(_to() if d > 10.0 else -_to())
+			else:
+				_walk(_to().rotated(Vector3.UP, PI / 2 * spin), 0.6)
 			face = _to()
 			if cd <= 0.0:
 				_go("wind")

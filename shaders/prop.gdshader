@@ -25,7 +25,7 @@ void fragment() {
 		float d = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
 		if (d > keep + 0.12) discard;
 	}
-	vec3 c = pow(COLOR.rgb, vec3(2.2)) * shade;
+	vec3 c = COLOR.rgb * shade;
 	ALBEDO = c;
 	EMISSION = c * COLOR.a * 1.5;
 	ROUGHNESS = 1.0;

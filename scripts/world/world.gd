@@ -43,7 +43,7 @@ func build() -> void:
 	cell = meta.cell
 	pois = meta.pois
 	_types = meta.types
-	for q in pois:
+	for q: Dictionary in pois:
 		q.region = int(q.region)
 	var b := FileAccess.get_file_as_bytes("res://data/world.bin")
 	var nn := n * n
@@ -301,7 +301,7 @@ func blocked(x: float, z: float) -> bool:
 
 
 func poi(kind: String, key := "") -> Dictionary:
-	for q in pois:
+	for q: Dictionary in pois:
 		if q.kind == kind and (key == "" or q.get("spell", q.get("boss", "")) == key):
 			return q
 	return {}
@@ -342,9 +342,9 @@ func _light(focus: Vector3, dt: float) -> void:
 	env.background_color = _fog
 	env.fog_light_color = _fog
 	env.ambient_light_color = _amb
-	env.ambient_light_energy = lerpf(0.72, 0.62, night)
+	env.ambient_light_energy = lerpf(0.46, 0.42, night)
 	sun.light_color = sun.light_color.lerp(sc, k)
-	sun.light_energy = lerpf(sun.light_energy, lerpf(1.12, 0.55, night) * lit, k)
+	sun.light_energy = lerpf(sun.light_energy, lerpf(0.78, 0.42, night) * lit, k)
 	sun.rotation_degrees = Vector3(-52, -38 + (time - 0.5) * 40.0, 0)
 	var lm := sun.light_color * lerpf(1.0, 0.5, night)
 	_water_mat.set_shader_parameter("light_mul", Vector3(lm.r, lm.g, lm.b))

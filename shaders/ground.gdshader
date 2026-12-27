@@ -30,6 +30,7 @@ void fragment() {
 	float k = (d1.r - 0.5) * 0.3 + (smoothstep(0.52, 0.6, d2.g) - 0.5) * 0.10 + (d2.b - 0.5) * 0.16;
 	c *= 1.0 + k;
 	c = mix(c, c * vec3(0.55, 0.62, 0.7), smoothstep(0.25, -0.3, wy));
+	c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.9) * mix(0.92, 0.70, smoothstep(0.35, 0.9, dot(c, vec3(0.333))));
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 }

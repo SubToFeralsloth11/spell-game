@@ -59,9 +59,10 @@ static func _build() -> void:
 	_shapes["dragon"] = PackedVector2Array([Vector2(-1, -0.85), Vector2(-0.5, 0.85), Vector2(0, -0.45), Vector2(0.5, 0.85), Vector2(1, -0.85)])
 	_shapes["guardian"] = PackedVector2Array([Vector2(-0.8, -0.95), Vector2(0.8, -0.95), Vector2(-0.8, 0.95), Vector2(0.8, 0.95), Vector2(-0.8, -0.95)])
 	var f := PackedVector2Array()
-	for i in 41:
-		var x := lerpf(1.0, -0.95, sin(i / 40.0 * PI))
-		f.append(Vector2(x, (0.72 if i <= 20 else -0.72) * -sin((x + 0.95) / 1.95 * PI * 1.36)))
+	for i in 49:
+		var t := lerpf(-1.28, 1.28, i / 48.0)
+		var y := t * (t * t - 1.0)
+		f.append(Vector2((t * t - 1.0 + 0.18) / 0.82, signf(y) * pow(absf(y), 0.75) / 0.86))
 	_shapes["tide"] = f
 	var w := PackedVector2Array()
 	for i in 8:
@@ -170,6 +171,14 @@ static func _best(pts: PackedVector2Array, id: String) -> Dictionary:
 	return {"d": best, "t": arg}
 
 
+static func _cornered(pts: PackedVector2Array) -> bool:
+	var far := [0.0, 0.0, 0.0, 0.0]
+	for p in pts:
+		var q := int(p.x > 0.0) + 2 * int(p.y > 0.0)
+		far[q] = maxf(far[q], p.length())
+	return (far[0] + far[1] + far[2] + far[3]) / 4.0 > 1.17
+
+
 static func quality_of(d: float) -> float:
 	return clampf(1.0 - (d - 0.07) / 0.42, 0.0, 1.0)
 
@@ -200,7 +209,15 @@ static func read(stroke: PackedVector2Array, known: Array) -> Dictionary:
 			best = r.d
 			id = k
 			tpl = r.t
-	if id == "" or best > 0.47:
+	# Circles and sloppy squares score alike, so let the corners decide.
+	if id in ["gale", "ward"] and "gale" in known and "ward" in known:
+		var want := "ward" if _cornered(pts) else "gale"
+		if want != id:
+			id = want
+			var r := _best(pts, id)
+			best = r.d
+			tpl = r.t
+	if id == "" or best > (0.56 if id == "nova" else 0.47):
 		return {}
 	return {"id": id, "q": quality_of(best), "dir": chord.normalized(), "ideal": _place(rs, tpl), "from": rs}
 

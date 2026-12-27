@@ -70,7 +70,7 @@ func _warm_up() -> void:
 		r.set_fade(0.5)
 		all.append(r)
 	for k in 7:
-		G.fx.p(k, G.player.position + Vector3(k - 3, 2, 0), Vector3.UP, 1.0, 0.5, 2.0, Color.WHITE)
+		G.fx.p(k, G.player.position + Vector3(k - 3, 2, 0), Vector3.UP, 1.0, 0.5, 0.1, Color.WHITE)
 	var marks := []
 	for k in 5:
 		marks.append(G.fx.tele(k, G.player.position + Vector3(k * 3 - 6, 0, 0), Vector3.FORWARD, Vector2(3, 3), Color.RED))
@@ -86,6 +86,11 @@ func _warm_up() -> void:
 	for t in marks:
 		G.fx.tele_free(t)
 	gl.queue_free()
+	G.spells._spike_data.clear()
+	G.spells._spikes.multimesh.visible_instance_count = 0
+	G.now += 5.0
+	G.fx.end_orbs()
+	G.fx.begin_orbs()
 	G.fx.end_orbs()
 
 
@@ -266,7 +271,7 @@ func _camera(dt: float) -> void:
 		want = 1.12
 	_cam_pos = _cam_pos.lerp(focus, 1.0 - exp(-dt * 7.0))
 	_zoom = lerpf(_zoom, want, 1.0 - exp(-dt * 2.0))
-	var off := Vector3(0, 13.6, 12.2) * _zoom
+	var off := Vector3(0, 12.6, 11.3) * _zoom
 	var sh := G.fx.shake
 	G.fx.shake = maxf(sh - dt * 2.4, 0.0)
 	var jig := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * sh * sh * 0.45

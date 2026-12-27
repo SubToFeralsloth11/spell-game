@@ -6,7 +6,7 @@ uniform float flash = 0.0;
 uniform float fade = 0.0;
 
 void fragment() {
-	vec3 c = pow(COLOR.rgb, vec3(2.2)) * tint;
+	vec3 c = COLOR.rgb * tint;
 	if (fade > 0.01) {
 		float d = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
 		if (d < fade) discard;
