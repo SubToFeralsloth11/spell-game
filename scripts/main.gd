@@ -66,7 +66,7 @@ func _ready() -> void:
 func _warm_up() -> void:
 	G.world.update(G.player.position, 0.016)
 	var all := []
-	for m in ["wizard", "slime", "bramblemaw", "chest"]:
+	for m in ["wizard", "slime", "boar", "spore", "keeper", "smith", "bramblemaw", "chest"]:
 		var r := Rig.make(m)
 		add_child(r)
 		r.position = G.player.position + Vector3(all.size() * 2.0 - 4.0, 0, -4)
@@ -82,8 +82,11 @@ func _warm_up() -> void:
 	G.spells._spike(G.player.position + Vector3(2, 0, 0), Vector3.FORWARD)
 	G.spells._update_spikes(0.05)
 	var gl := G.director._glyph(self, "star", G.player.position + Vector3(0, 2, -2), 1.0, Color.WHITE)
+	G.hud.warm = true
+	G.hud.pad.queue_redraw()
 	for i in 5:
 		await get_tree().process_frame
+	G.hud.warm = false
 	for r in all:
 		r.queue_free()
 	for t in marks:

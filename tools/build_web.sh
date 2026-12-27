@@ -1,8 +1,10 @@
 #!/bin/bash
-# Exports the web build. Usage: tools/build_web.sh [--deploy]   (--deploy publishes to the gh-pages branch)
+# Exports the web build. Usage: tools/build_web.sh [--deploy | --publish]
+# --deploy exports and publishes to the gh-pages branch. --publish only publishes the last export.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+if [[ "${1:-}" != "--publish" ]]; then
 python3 - <<'P'
 head = open('web/head.html').read().replace('\\', '\\\\').replace('"', "'")
 open('export_presets.cfg', 'w').write('''[preset.0]
@@ -49,7 +51,8 @@ mkdir -p build/web/music
 for f in assets/music/*.ogg; do ffmpeg -y -loglevel error -i "$f" -c:a libmp3lame -b:a 96k "build/web/music/$(basename "$f" .ogg).mp3"; done
 touch build/web/.nojekyll
 ls -la build/web
-if [[ "${1:-}" == "--deploy" ]]; then
+fi
+if [[ "${1:-}" == "--deploy" || "${1:-}" == "--publish" ]]; then
 	TMP=$(mktemp -d)
 	git worktree prune
 	git worktree add -f "$TMP" gh-pages 2>/dev/null || { git worktree add -f --detach "$TMP"; (cd "$TMP" && git checkout --orphan gh-pages && git rm -rfq .); }

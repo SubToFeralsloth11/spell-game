@@ -44,6 +44,7 @@ var map_tex: Texture2D
 var flash := 0.0
 var S := Vector2(1200, 600)
 var _fps_show := false
+var warm := false               # draws every glyph once behind the loading cover
 
 
 func _ready() -> void:
@@ -448,7 +449,31 @@ func _world(p: Vector3) -> Vector2:
 	return G.main.cam.unproject_position(p)
 
 
+const GLYPHS := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?'()+-/%"
+
+
+func _paint_warm(ci: Control) -> void:
+	for sz in [19, 21, 22, 23, 24, 25, 26, 27, 30, 32]:
+		_t(ci, Vector2(10, 40 + sz * 2), GLYPHS, sz, Color.WHITE, UI.heavy, false)
+	_t(ci, Vector2(10, 100), GLYPHS, 19, Color.WHITE, null, false, 5)
+	_t(ci, Vector2(10, 130), GLYPHS, 25, Color.WHITE, null, false, 8)
+	for a in [[44, 12], [40, 8], [30, 8], [27, 6]]:
+		_t(ci, Vector2(10, 200), GLYPHS, a[0], Color.WHITE, UI.display, false, a[1])
+	for id in DB.SPELL_ORDER:
+		UI.sigil(ci, id, Vector2(100, 300), 30, Color.WHITE)
+
+
+## Text that changes size every frame is scaled from one glyph size, so nothing new is ever rasterised mid-fight.
+func _pop(ci: Control, p: Vector2, s: String, k: float, c: Color, f: Font, base := 30) -> void:
+	ci.draw_set_transform(p, 0.0, Vector2(k, k))
+	_t(ci, Vector2.ZERO, s, base, c, f)
+	ci.draw_set_transform(Vector2.ZERO)
+
+
 func paint(ci: Control) -> void:
+	if warm:
+		_paint_warm(ci)
+		return
 	if G.main == null or not G.main.state in ["play", "dead", "menu"]:
 		return
 	_paint_world(ci)
@@ -478,7 +503,7 @@ func _paint_world(ci: Control) -> void:
 			if e.elite:
 				_t(ci, p + Vector2(0, -6), "%s %s" % [DB.AFFIXES[e.affix].name, e.def.name], 19, DB.AFFIXES[e.affix].col)
 			elif e.level > P.level + 4:
-				_t(ci, p + Vector2(0, -6), "Lv %d" % e.level, 18, UI.BAD)
+				_t(ci, p + Vector2(0, -6), "Lv %d" % e.level, 19, UI.BAD)
 		var n: int = e.locks.size()
 		if n > 0:
 			var y := p.y - (46.0 if e.elite else 24.0)
@@ -503,7 +528,7 @@ func _paint_world(ci: Control) -> void:
 		var k: float = n.t / 0.85
 		var p := _world(n.pos) + Vector2(n.vx * k, -46.0 * (1.0 - pow(1.0 - k, 3.0)))
 		var pop := 1.0 + maxf(0.0, 0.12 - n.t) * 5.0
-		_t(ci, p, n.text, int(25 * n.size * pop), Color(n.col, 1.0 - maxf(k - 0.6, 0.0) * 2.5))
+		_pop(ci, p, n.text, 0.85 * n.size * pop, Color(n.col, 1.0 - maxf(k - 0.6, 0.0) * 2.5), UI.heavy)
 
 
 func _paint_player(ci: Control) -> void:
@@ -518,7 +543,7 @@ func _paint_player(ci: Control) -> void:
 		ci.draw_arc(c, 50.0, 0, TAU, 44, Color(UI.GOLD, 0.95 if hot else 0.35), 9.0 if hot else 5.0, true)
 		ci.draw_arc(c, rr, 0, TAU, 52, Color("fff2c4") if hot else Color(UI.GOLD, 0.35 + 0.5 * k), 4.0, true)
 	if pl.chain > 0:
-		_t(ci, c + Vector2(66, -30), "x%d" % (pl.chain), 34 + pl.chain * 2, UI.GOLD, UI.display, false, 8)
+		_pop(ci, c + Vector2(88, -30), "x%d" % pl.chain, 1.1 + pl.chain * 0.07, UI.GOLD, UI.heavy)
 	if cue_t >= 0.0:
 		var k := clampf(cue_t / cue_dur, 0.0, 1.0)
 		ci.draw_arc(c, lerpf(112.0, 40.0, k), 0, TAU, 48, Color(1, 1, 1, 0.45 + 0.55 * k), 6.0, true)
