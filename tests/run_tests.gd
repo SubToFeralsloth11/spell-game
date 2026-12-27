@@ -73,6 +73,7 @@ func sigils() -> void:
 
 func step(n: int, dt := 0.033) -> void:
 	for i in n:
+		if P.tutorial >= 3: P.pending_levels = 0   # a level-up menu would pause the check
 		G.main._process(dt)
 
 
