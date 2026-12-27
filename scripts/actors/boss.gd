@@ -22,7 +22,9 @@ func setup_boss(b: String, lv: int, pos: Vector3) -> void:
 	rig = Rig.make("wyrm_head" if b == "rimewyrm" else b)
 	_finish(pos)
 	awake = true
-	dmg = def.dmg * (1.0 + (lv - 1) * 0.03)
+	max_hp *= 2.0
+	hp = max_hp
+	dmg = def.dmg * (1.0 + (lv - 1) * 0.07)
 	cd = 1.6
 	if b == "rimewyrm":
 		for i in 8:

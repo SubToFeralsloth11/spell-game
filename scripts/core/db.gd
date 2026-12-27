@@ -60,15 +60,15 @@ const ENEMIES := {
 	"toad": {"name": "Bogtoad", "region": 1, "ai": "leap", "anim": "quad", "hp": 58, "dmg": 15, "spd": 3.0, "r": .8, "h": 1.8, "s": 1.05, "xp": 13, "gold": 5, "col": Color("8fb04a")},
 	"wisp": {"name": "Mirewisp", "region": 1, "ai": "heal", "anim": "float", "hp": 34, "dmg": 11, "spd": 4.0, "r": .5, "h": 2.2, "s": 1.0, "xp": 14, "gold": 6, "col": Color("6ff0b4")},
 	"hexer": {"name": "Hexer", "region": 1, "ai": "shaman", "anim": "biped", "hp": 52, "dmg": 16, "spd": 2.6, "r": .55, "h": 2.4, "s": 1.05, "xp": 18, "gold": 8, "col": Color("c06bff")},
-	"wolf": {"name": "Rimewolf", "region": 2, "ai": "pack", "anim": "quad", "hp": 48, "dmg": 13, "spd": 6.6, "r": .65, "h": 1.9, "s": 1.05, "xp": 12, "gold": 5, "col": Color("a8f0ff")},
+	"wolf": {"name": "Rimewolf", "region": 2, "ai": "pack", "anim": "quad", "hp": 56, "dmg": 13, "spd": 6.6, "r": .65, "h": 1.9, "s": 1.05, "xp": 12, "gold": 5, "col": Color("a8f0ff")},
 	"golem": {"name": "Glacier Golem", "region": 2, "ai": "slam", "anim": "biped", "hp": 150, "dmg": 26, "spd": 2.0, "r": 1.2, "h": 2.9, "s": 1.15, "xp": 32, "gold": 13, "col": Color("a9cbe0")},
-	"shardling": {"name": "Shardling", "region": 2, "ai": "snipe", "anim": "float", "hp": 40, "dmg": 19, "spd": 3.4, "r": .5, "h": 2.3, "s": 1.05, "xp": 15, "gold": 6, "col": Color("9fe8ff")},
+	"shardling": {"name": "Shardling", "region": 2, "ai": "snipe", "anim": "float", "hp": 50, "dmg": 19, "spd": 3.4, "r": .5, "h": 2.3, "s": 1.05, "xp": 15, "gold": 6, "col": Color("9fe8ff")},
 	"scarab": {"name": "Scarab", "region": 3, "ai": "burrow", "anim": "quad", "hp": 54, "dmg": 16, "spd": 5.4, "r": .65, "h": 1.4, "s": 1.05, "xp": 13, "gold": 6, "col": Color("4fb3d9")},
 	"djinn": {"name": "Dune Djinn", "region": 3, "ai": "tornado", "anim": "float", "hp": 74, "dmg": 17, "spd": 3.8, "r": .6, "h": 2.8, "s": 1.05, "xp": 20, "gold": 9, "col": Color("f0c777")},
 	"archer": {"name": "Bone Archer", "region": 3, "ai": "volley", "anim": "biped", "hp": 46, "dmg": 13, "spd": 3.4, "r": .5, "h": 2.2, "s": 1.05, "xp": 15, "gold": 7, "col": Color("ff8a3d")},
-	"shade": {"name": "Shade", "region": 4, "ai": "stealth", "anim": "float", "hp": 60, "dmg": 22, "spd": 5.2, "r": .55, "h": 2.2, "s": 1.05, "xp": 18, "gold": 8, "col": Color("ff4f87")},
-	"bat": {"name": "Duskbat", "region": 4, "ai": "swarm", "anim": "fly", "hp": 26, "dmg": 10, "spd": 7.4, "r": .45, "h": 2.0, "s": 1.0, "xp": 8, "gold": 3, "col": Color("b98ad6")},
-	"treant": {"name": "Grudgewood", "region": 4, "ai": "root", "anim": "biped", "hp": 170, "dmg": 25, "spd": 1.8, "r": 1.1, "h": 3.7, "s": 1.0, "xp": 36, "gold": 15, "col": Color("ffb347")},
+	"shade": {"name": "Shade", "region": 4, "ai": "stealth", "anim": "float", "hp": 88, "dmg": 22, "spd": 5.2, "r": .55, "h": 2.2, "s": 1.05, "xp": 18, "gold": 8, "col": Color("ff4f87")},
+	"bat": {"name": "Duskbat", "region": 4, "ai": "swarm", "anim": "fly", "hp": 38, "dmg": 10, "spd": 7.4, "r": .45, "h": 2.0, "s": 1.0, "xp": 8, "gold": 3, "col": Color("b98ad6")},
+	"treant": {"name": "Grudgewood", "region": 4, "ai": "root", "anim": "biped", "hp": 215, "dmg": 25, "spd": 1.8, "r": 1.1, "h": 3.7, "s": 1.0, "xp": 36, "gold": 15, "col": Color("ffb347")},
 	"imp": {"name": "Gilded Imp", "region": -1, "ai": "flee", "anim": "biped", "hp": 60, "dmg": 0, "spd": 7.0, "r": .5, "h": 1.9, "s": 1.0, "xp": 30, "gold": 60, "col": Color("ffd34d")},
 }
 
@@ -79,11 +79,11 @@ const BOSSES := {
 		"moves": ["leap", "pools", "tongue", "summon", "ring"], "adds": ["toad", "wisp"]},
 	"rimewyrm": {"name": "Rimewyrm", "title": "Winter's Long Throat", "region": 2, "lv": 14, "hp": 880, "dmg": 22, "spd": 7.0, "r": 1.4, "h": 3.4, "s": 1.25, "anim": "worm", "locks": 3, "col": Color("9ff0ff"), "relic": "wyrmfang", "teaches": "guardian",
 		"moves": ["burrow", "fan", "icicles", "sweep"], "adds": ["shardling", "wolf"]},
-	"colossus": {"name": "Sun Colossus", "title": "Noon Given Hands", "region": 3, "lv": 19, "hp": 1050, "dmg": 25, "spd": 2.4, "r": 2.0, "h": 6.2, "s": 1.0, "anim": "biped", "locks": 3, "col": Color("ffb347"), "relic": "sunstone", "teaches": "dragon",
+	"colossus": {"name": "Sun Colossus", "title": "Noon Given Hands", "region": 3, "lv": 19, "hp": 1350, "dmg": 25, "spd": 2.4, "r": 2.0, "h": 6.2, "s": 1.0, "anim": "biped", "locks": 3, "col": Color("ffb347"), "relic": "sunstone", "teaches": "dragon",
 		"moves": ["slam", "beams", "shockwave", "meteors", "summon"], "adds": ["scarab", "archer"]},
-	"hollow_king": {"name": "The Hollow King", "title": "Crowned by What He Lost", "region": 4, "lv": 24, "hp": 1080, "dmg": 27, "spd": 4.4, "r": 1.3, "h": 5.8, "s": 1.0, "anim": "float", "locks": 4, "col": Color("b46bff"), "relic": "hollowcrown", "teaches": "nova",
+	"hollow_king": {"name": "The Hollow King", "title": "Crowned by What He Lost", "region": 4, "lv": 24, "hp": 1950, "dmg": 27, "spd": 4.4, "r": 1.3, "h": 5.8, "s": 1.0, "anim": "float", "locks": 4, "col": Color("b46bff"), "relic": "hollowcrown", "teaches": "nova",
 		"moves": ["blink", "orbs", "cross", "summon", "ring"], "adds": ["shade", "bat"]},
-	"unspoken": {"name": "The Unspoken", "title": "The Word Before Magic", "region": 5, "lv": 28, "hp": 1900, "dmg": 29, "spd": 2.8, "r": 2.0, "h": 6.2, "s": 1.0, "anim": "float", "locks": 5, "col": Color("ff3f7f"), "relic": "firstword",
+	"unspoken": {"name": "The Unspoken", "title": "The Word Before Magic", "region": 5, "lv": 28, "hp": 2600, "dmg": 29, "spd": 2.8, "r": 2.0, "h": 6.2, "s": 1.0, "anim": "float", "locks": 5, "col": Color("ff3f7f"), "relic": "firstword",
 		"moves": ["beams", "spiral", "meteors", "cross", "blink", "summon", "shockwave", "icicles"], "adds": ["wolf", "scarab", "shade", "wisp"]},
 }
 
@@ -204,6 +204,16 @@ const MUTATORS := {
 	"sealed": {"name": "Sealed Orders", "desc": "Monsters arrive with sigil shields", "bonus": 0.5},
 	"calm": {"name": "Calm", "desc": "Nothing special. Catch your breath", "bonus": 0.0},
 }
+
+
+## Monster toughness by level, matched to how fast a player's own power compounds. Tuned with tests/balance.gd.
+static func hp_mult(lv: int) -> float:
+	var n := lv - 1.0
+	return 1.0 + n * 0.24 + n * n * 0.011
+
+
+static func dmg_mult(lv: int) -> float:
+	return 1.0 + (lv - 1.0) * 0.085
 
 
 static func upgrade_cost(lv: int) -> int:

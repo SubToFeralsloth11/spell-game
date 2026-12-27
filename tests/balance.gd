@@ -38,8 +38,8 @@ func play(limit: float) -> Dictionary:
 			var m := (side + d * clampf((gap - 8.0) * 0.4, -1, 1)).normalized()
 			G.player.move = Vector2(m.x, m.z)
 			if cast_t <= 0.0:
-				cast_t = randf_range(0.7, 1.15)
-				var ready := P.known().filter(func(s): return G.spells.ready_state(s) == "" and (s != "mend" or G.player.hp < P.max_hp() * 0.55))
+				cast_t = randf_range(1.15, 1.9)
+				var ready: Array = P.known().filter(func(s): return G.spells.ready_state(s) == "" and (s != "mend" or G.player.hp < P.max_hp() * 0.55))
 				var id: String = ready.pick_random() if ready.size() > 0 else "ember"
 				for x in G.director.enemies:
 					if x.locks.size() > 0 and randf() < 0.7: id = x.locks[0]
@@ -79,10 +79,10 @@ func _run() -> void:
 			G.director.reset()
 			G.spells.clear()
 			main.warp(spots[r])
-			P.camps.clear()
+			for q in G.world.pois: P.camps[q.id] = 9e12
 			G.director.event_cd = 999.0
 			G.director.spawn_cd = 999.0
-			for e in G.director._pack(G.player.position + Vector3(0, 0, -9), r, 4): e.awake = true
+			for e in G.director._pack(G.player.position + Vector3(0, 0, -9), r, 3 + k % 4, "", 0.5): e.awake = true
 			var o := play(90.0)
 			for x in sum: sum[x] += o[x]
 		print("region %d  level %d: %.1f s per pack, loses %.0f%% health, %d downs in 8" % [r, DB.REGION_LEVEL[r] + 1, sum.t / 8, sum.lost / 8 * 100, sum.downs])
@@ -95,6 +95,7 @@ func _run() -> void:
 			var q: Dictionary = G.world.poi("arena") if b == "unspoken" else G.world.poi("boss", b)
 			main.warp(Vector3(q.x, 0, q.z + 10))
 			G.director.start_boss(b, q)
+			for z in G.world.pois: P.camps[z.id] = 9e12
 			var o := play(400.0)
 			res.append("%.0fs/%d downs" % [o.t, o.downs])
 		print("boss %s level %d: %s" % [b, DB.BOSSES[b].lv, res])

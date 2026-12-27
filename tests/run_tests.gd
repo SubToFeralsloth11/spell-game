@@ -122,6 +122,7 @@ func _run() -> void:
 	# every spell, every level, on a crowd
 	for id in DB.SPELL_ORDER:
 		P.spells[id] = {"lv": 1, "stars": 1}
+	for q in G.world.pois: P.camps[q.id] = 9e12
 	main.warp(Vector3(-40, 0, 60))
 	for lv in [1, 5]:
 		for id in DB.SPELL_ORDER:
@@ -306,6 +307,7 @@ func _run() -> void:
 	main.respawn()
 	ok(G.player.alive and G.player.hp == P.max_hp(), "you get back up at full health")
 	# ten minutes of wandering, no leaks
+	P.camps.clear()
 	var r := RandomNumberGenerator.new()
 	r.seed = 4
 	G.director.reset()

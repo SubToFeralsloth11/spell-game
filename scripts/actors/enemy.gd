@@ -61,9 +61,9 @@ func _finish(pos: Vector3) -> void:
 	position = pos
 	home = pos
 	spin = 1.0 if randf() < 0.5 else -1.0
-	max_hp = def.hp * (1.0 + (level - 1) * 0.17)
-	dmg = def.dmg * (1.0 + (level - 1) * 0.055)
-	speed = def.spd
+	max_hp = def.hp * DB.hp_mult(level) * (1.35 if level > 2 else 1.0)
+	dmg = def.dmg * DB.dmg_mult(level) * (1.35 if level > 2 else 1.0)
+	speed = def.spd * (1.0 if is_boss() or id == "imp" else 1.18 + minf(level, 20) * 0.012)
 	radius = def.r
 	height = def.h
 	hp = max_hp
@@ -315,7 +315,7 @@ func update(dt: float) -> void:
 	if G.director.has_mut("frenzy"):
 		edt *= 1.35
 	st += edt
-	cd -= edt
+	cd -= edt * (1.0 if is_boss() else 1.1 + minf(level, 20) * 0.025)
 	vel = Vector3.ZERO
 	_think(edt)
 	if vel.length_squared() > 0.001:
@@ -362,6 +362,11 @@ func _dist() -> float:
 
 func _to() -> Vector3:
 	return G.dir_to(position, G.player.position)
+
+
+## Aims where the player will be when something this fast arrives.
+func _aim(spd: float) -> Vector3:
+	return G.dir_to(position, G.player.position + G.player.vel * minf(_dist() / spd, 0.9) * randf_range(0.5, 1.0))
 
 
 func _walk(d: Vector3, k := 1.0) -> void:
@@ -469,7 +474,7 @@ func _ai_lob(_dt: float) -> void:
 			rig.attack = 1.0
 			Sfx.play("shoot", 0.0, 0.7)
 			for i in (3 if elite else 1):
-				G.director.lob(position + Vector3(0, 1.5, 0), G.player.position + G.player.vel * 0.5 + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * i * 2.2, 1.05, 2.1, dmg, self, def.col, "poison" if randf() < 0.35 else "")
+				G.director.lob(position + Vector3(0, 1.5, 0), G.player.position + G.player.vel * randf_range(0.5, 1.0) + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * i * 2.2, 1.05, 2.1, dmg, self, def.col, "poison" if randf() < 0.35 else "")
 	elif _wind(0.8):
 		rig.attack = 1.0
 		G.fx.burst(position + Vector3(0, 1, 0), def.col, 14, 6.0, 0.7, 0.7, Fx.SMOKE, -1.0, 0.1)
@@ -566,7 +571,7 @@ func _ai_leap(_dt: float) -> void:
 			_walk(_to(), 0.8)
 			if cd <= 0.0 and _dist() < 11.0:
 				if _dist() > 3.5 or randf() < 0.4:
-					target_pos = G.player.position + G.player.vel * 0.35
+					target_pos = G.player.position + G.player.vel * 0.75
 					_go("wind")
 					G.director.hazard("circle", target_pos, Vector3.ZERO, Vector2(2.5, 0), 1.05, dmg, self)
 				else:
@@ -640,7 +645,7 @@ func _ai_shaman(_dt: float) -> void:
 				else:
 					for i in 3:
 						var a := i * TAU / 3.0
-						G.director.hazard("circle", G.player.position + G.player.vel * 0.4 + Vector3(cos(a), 0, sin(a)) * (2.6 if i > 0 else 0.0), Vector3.ZERO, Vector2(1.9, 0), 1.0 + i * 0.22, dmg, self, {"col": def.col})
+						G.director.hazard("circle", G.player.position + G.player.vel * 0.85 + Vector3(cos(a), 0, sin(a)) * (2.6 if i > 0 else 0.0), Vector3.ZERO, Vector2(1.9, 0), 1.0 + i * 0.22, dmg, self, {"col": def.col})
 
 
 func _ai_burrow(_dt: float) -> void:
@@ -692,7 +697,7 @@ func _ai_tornado(_dt: float) -> void:
 			if _wind(0.6):
 				rig.attack = 1.0
 				for i in 3:
-					_shot(_to().rotated(Vector3.UP, (i - 1) * 0.5), 7.5, dmg, {"size": 1.7, "life": 3.0, "r": 0.8, "curve": spin * (0.5 + i * 0.2)})
+					_shot(_aim(7.5).rotated(Vector3.UP, (i - 1) * 0.5), 7.5, dmg, {"size": 1.7, "life": 3.0, "r": 0.8, "curve": spin * (0.5 + i * 0.2)})
 				_go("chase")
 				cd = randf_range(2.4, 3.4)
 
@@ -712,7 +717,7 @@ func _ai_volley(_dt: float) -> void:
 				Sfx.play("shoot", 0.0, 1.1)
 				var n := 5 if elite else 3
 				for i in n:
-					_shot(_to().rotated(Vector3.UP, (i - (n - 1) / 2.0) * 0.17), 16.0, dmg, {"size": 0.8, "kind": Fx.SHARD, "life": 1.3})
+					_shot(_aim(16.0).rotated(Vector3.UP, (i - (n - 1) / 2.0) * 0.17), 16.0, dmg, {"size": 0.8, "kind": Fx.SHARD, "life": 1.3})
 				_go("chase")
 				cd = randf_range(1.9, 2.9)
 
@@ -756,7 +761,7 @@ func _ai_swarm(_dt: float) -> void:
 		"wind":
 			face = _to()
 			if _wind(0.42):
-				target_pos = _to()
+				target_pos = _aim(15.0)
 				_charge_hit = false
 				_go("dash")
 		"dash":

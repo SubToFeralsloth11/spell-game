@@ -15,6 +15,8 @@ class Hazard:
 	var o := {}
 	var mark: MeshInstance3D
 	var ringed := false
+	var off := 0.0             # angle away from the aim line, for fans
+	var track := false
 
 var enemies: Array[Enemy] = []
 var hazards: Array[Hazard] = []
@@ -92,7 +94,7 @@ func token(who: Enemy) -> bool:
 	for e: Enemy in enemies:
 		if e != who and e.state in ["wind", "dash"]:
 			c += 1
-	return c < (2 if P.level < 10 else 3)
+	return c < (2 if P.level < 6 else (3 if P.level < 16 else 4))
 
 
 # ---------------------------------------------------------------- spawning
@@ -275,6 +277,9 @@ func hazard(shape: String, pos: Vector3, dir: Vector3, size: Vector2, delay: flo
 	h.src = src
 	h.had_src = src != null
 	h.o = o
+	if src and shape != "circle" and not src.is_boss():
+		h.track = true
+		h.off = G.dir_to(src.position, G.player.position).signed_angle_to(h.dir, Vector3.UP)
 	var col := Color("ff4a3a")
 	match shape:
 		"circle":
@@ -311,6 +316,18 @@ func _update_hazards(dt: float) -> void:
 	for h: Hazard in hazards.duplicate():
 		h.t += dt * slow
 		G.fx.tele_set(h.mark, h.t / h.dur)
+		# Wind-ups follow you for the first half, then commit. That is the moment to move.
+		if h.track and h.t < h.dur * 0.5 and is_instance_valid(h.src):
+			var ahead := G.player.position + G.player.vel * minf(h.dur * 0.35, G.dist(h.src.position, G.player.position) / 24.0)
+			var aim := G.dir_to(h.src.position, ahead)
+			h.pos = h.src.position
+			h.dir = aim.rotated(Vector3.UP, h.off)
+			h.src.target_pos = aim
+			h.src.face = aim
+			if h.mark:
+				var at := h.pos + h.dir * h.size.y * 0.5 if h.shape == "line" else h.pos
+				h.mark.position = Vector3(at.x, 0, at.z)
+				h.mark.rotation.y = atan2(h.dir.x, h.dir.z)
 		var left := h.dur - h.t
 		if not h.ringed and left < 0.55 and h.dmg > 0.0 and _inside(h, G.player.position):
 			h.ringed = true
@@ -402,7 +419,9 @@ func update(dt: float) -> void:
 		var d := G.dist(e.position, pp)
 		if e.awake and d < 19.0 and e.def.get("dmg", 0) > 0:
 			near = true
-		if d > 52.0 and e.group == "" and not e is Boss:
+		if d > (52.0 if e.group == "" else 64.0) and not e is Boss and not rift_on:
+			if e.group.begins_with("camp"):
+				P.camps[e.group] = 0.0   # left unfinished, so it will be there next time
 			enemies.erase(e)
 			e.queue_free()
 	_combat_t = 2.2 if near else maxf(_combat_t - dt, 0.0)
