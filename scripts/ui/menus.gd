@@ -101,9 +101,75 @@ func title() -> void:
 	v.add_child(gap)
 	if P.started:
 		v.add_child(UI.button("Continue, level %d" % P.level, func(): _go(false), true))
-		v.add_child(UI.button("New game", func(): _new_confirm()))
+		var row := UI.hbox(14)
+		v.add_child(row)
+		for b in [UI.button("New game", func(): _new_confirm()), UI.button("Use save code", func(): load_code())]:
+			b.size_flags_horizontal = SIZE_EXPAND_FILL
+			row.add_child(b)
 	else:
 		v.add_child(UI.button("Play", func(): _go(true), true))
+		v.add_child(UI.button("Use save code", func(): load_code()))
+
+
+# ---------------------------------------------------------------- save codes
+## On the web these open a real HTML box, because phones only allow copy and paste there.
+func copy_code() -> void:
+	P.save_game()
+	var code := P.to_code()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.swSave.show('%s')" % code, true)
+		return
+	DisplayServer.clipboard_set(code)
+	G.hud.banner("Save code copied", "Paste it on your other device", UI.GOLD)
+
+
+var _code_cb: JavaScriptObject
+
+
+func load_code() -> void:
+	if OS.has_feature("web"):
+		_code_cb = JavaScriptBridge.create_callback(func(a: Array): _code_sent.call_deferred(str(a[0]), bool(a[1])))
+		JavaScriptBridge.get_interface("swSave").ask(_code_cb)
+		return
+	var d := P.read_code(DisplayServer.clipboard_get())
+	_page(0.6)
+	var v := _center(560)
+	_title(v, "Use save code")
+	_para(v, "Copy a save code first, then come back here." if d.is_empty() else _code_info(d))
+	if not d.is_empty():
+		v.add_child(UI.button("Use this save", func(): _use(d), true))
+	v.add_child(UI.button("Back", func(): title()))
+
+
+func _code_info(d: Dictionary) -> String:
+	var s := "Level %d wizard with %d spells." % [int(d.get("level", 1)), d.get("spells", {}).size()]
+	return s + (" This replaces the level %d wizard on this device." % P.level if P.started else "")
+
+
+func _code_sent(code: String, sure: bool) -> void:
+	var d := P.read_code(code)
+	if d.is_empty():
+		JavaScriptBridge.eval("window.swSave.reply(false, 'That code is incomplete. Copy the whole thing and try again.')", true)
+	elif not sure:
+		JavaScriptBridge.eval("window.swSave.reply(true, '%s')" % _code_info(d), true)
+	else:
+		JavaScriptBridge.eval("window.swSave.close()", true)
+		_use(d)
+
+
+func _use(d: Dictionary) -> void:
+	P.use_save(d)
+	to_title()
+
+
+func to_title() -> void:
+	G.director.reset()
+	G.spells.clear()
+	G.player.position = Vector3(0, G.world.ground(0, 9), 9)
+	G.player.vel = Vector3.ZERO
+	G.main.state = "title"
+	Sfx.music("title")
+	title()
 
 
 func _new_confirm() -> void:
@@ -395,13 +461,9 @@ func _tab_settings(p: Control) -> void:
 			G.director.leave_rift()))
 	v.add_child(UI.button("Save and return to title", func():
 		P.save_game()
-		G.director.reset()
-		G.spells.clear()
-		G.player.position = Vector3(0, G.world.ground(0, 9), 9)
-		G.player.vel = Vector3.ZERO
-		G.main.state = "title"
-		Sfx.music("title")
-		title()))
+		to_title()))
+	v.add_child(UI.button("Copy save code", func(): copy_code()))
+	v.add_child(UI.label("Playing on another device? Copy your code, open the game there and choose Use save code on the title screen.", 21, UI.DIM, null, true))
 	v.add_child(UI.label("Keyboard: WASD to walk, mouse to draw, F or right click to parry, Space to dash, E to interact, M for map.", 21, UI.DIM, null, true))
 
 

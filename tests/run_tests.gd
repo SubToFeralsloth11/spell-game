@@ -265,12 +265,34 @@ func _run() -> void:
 						for n in tr.nodes:
 							if n.st == 0 and tr.clock >= n.t - 0.01:
 								tr.press(n.p)
-					"echo":
-						if s.mode == "draw" and tr.t > 0.05:
-							_draw_on(tr, s.seq[tr.echo_i])
+					"guard":
+						_shield(tr, 0.0, 0.0)
 			tr.update(0.016)
 		ok(tr.passed and P.spells.has(id), "trial %s can be passed (stars %d)" % [id, tr.stars])
 		G.hud.end_trial()
+	# the shield trials: beatable by an ordinary hand, not by doing nothing
+	for id in ["ward", "time"]:
+		var wins := 0
+		for i in 30:
+			wins += int(_shield_run(id, 0.22, 0.2))
+		var slow := 0
+		for i in 30:
+			slow += int(_shield_run(id, 0.4, 0.3))
+		print("shield trial %s: ordinary hand passes %d / 30, slow hand %d / 30" % [id, wins, slow])
+		ok(wins >= 15, "an ordinary hand usually passes %s" % id)
+		ok(not _shield_run(id, 99.0, 0.0), "%s can't be passed by waiting" % id)
+	# save codes
+	var before := JSON.stringify(P.to_dict())
+	var code: String = P.to_code()
+	print("save code length ", code.length())
+	P.reset()
+	ok(P.read_code("").is_empty() and P.read_code("hello").is_empty() and P.read_code("SW1.x.y").is_empty(), "junk is not a save code")
+	ok(P.read_code(code.left(code.length() - 3)).is_empty(), "a cut-off code is refused")
+	P.use_save(P.read_code(" " + code.insert(40, "\n") + "\n"))
+	var after := JSON.stringify(P.to_dict())
+	for k in JSON.parse_string(before):
+		if JSON.parse_string(before)[k] != JSON.parse_string(after)[k]: print("DIFF ", k, " ", JSON.parse_string(before)[k], " -> ", JSON.parse_string(after)[k])
+	ok(JSON.parse_string(after) == JSON.parse_string(before), "a save code brings everything back")
 	# menus build
 	for m in ["spells", "satchel", "contracts", "map", "settings", "smith", "gate", "level"]:
 		main.state = "play"
@@ -327,6 +349,40 @@ func _run() -> void:
 	print("%d checks, %d failed" % [checks, fails])
 	print("ALL PASS" if fails == 0 else "TESTS FAILED")
 	quit(0 if fails == 0 else 1)
+
+
+## Plays a shield trial. react is how long each new spark takes to notice, slip is aiming error in radians.
+func _shield(tr, react: float, slip: float) -> void:
+	var s: Dictionary = tr.stages[tr.si]
+	for n in tr.nodes:
+		if n.st != 0 or n.gold:
+			continue
+		if not n.has("slip"):
+			n.slip = randfn(0.0, slip) if slip > 0.0 else 0.0
+		var prev := 0.0
+		for m in tr.nodes:
+			if m.t < n.t: prev = maxf(prev, m.t)
+		if tr.clock < maxf(n.t - s.lead, prev) + react:
+			return
+		var p: Vector2 = tr._c() + Vector2.from_angle(n.a + n.slip) * 200.0
+		if not tr.down: tr.press(p)
+		tr.drag(p)
+		return
+
+
+func _shield_run(id: String, react: float, slip: float) -> bool:
+	G.main.state = "play"
+	G.hud.trial(id)
+	var tr = G.hud.trial_ui
+	G.hud.menus.close_all()
+	tr.begin()
+	for i in 9000:
+		if tr.phase == "end": break
+		if tr.phase == "run": _shield(tr, react, slip)
+		tr.update(0.016)
+	var won: bool = tr.passed
+	G.hud.end_trial()
+	return won
 
 
 func _draw_on(tr, id: String) -> void:

@@ -121,6 +121,39 @@ func from_dict(d: Dictionary) -> void:
 			explored = e
 
 
+## The whole save as text a player can paste on another device. Settings stay with the device.
+func to_code() -> String:
+	var d := to_dict()
+	d.erase("settings")
+	var body := Marshalls.raw_to_base64(JSON.stringify(d).to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP))
+	body = body.replace("+", "-").replace("/", "_").replace("=", "")
+	return "SW1.%s.%s" % [body.md5_text().left(8), body]
+
+
+## The save inside a code, or {} if the code is damaged or not one of ours.
+func read_code(code: String) -> Dictionary:
+	var c := code
+	for ws in [" ", "\n", "\r", "\t"]:
+		c = c.replace(ws, "")
+	var parts := c.split(".")
+	if parts.size() != 3 or parts[0] != "SW1" or parts[2].md5_text().left(8) != parts[1]:
+		return {}
+	var b := parts[2].replace("-", "+").replace("_", "/")
+	while b.length() % 4:
+		b += "="
+	var raw := Marshalls.base64_to_raw(b).decompress_dynamic(1 << 20, FileAccess.COMPRESSION_GZIP)
+	var d = JSON.parse_string(raw.get_string_from_utf8())
+	return d if d is Dictionary else {}
+
+
+func use_save(d: Dictionary) -> void:
+	var keep := settings
+	reset()
+	settings = keep
+	from_dict(d)
+	save_game()
+
+
 func save_game() -> void:
 	if G.test_mode:
 		return
