@@ -49,6 +49,8 @@ rm -rf build/web && mkdir -p build/web
 ~/.agents/bin/heavy 400 godot --headless --path . --export-release "Web" build/web/index.html
 mkdir -p build/web/music
 for f in assets/music/*.ogg; do ffmpeg -y -loglevel error -i "$f" -c:a libmp3lame -b:a 96k "build/web/music/$(basename "$f" .ogg).mp3"; done
+cp web/manifest.json web/icon-*.png build/web/
+cp web/apple-touch-icon.png build/web/index.apple-touch-icon.png
 touch build/web/.nojekyll
 ls -la build/web
 fi

@@ -1,0 +1,33 @@
+{
+	"id": "./",
+	"name": "Sigilwild",
+	"short_name": "Sigilwild",
+	"description": "Draw sigils to cast spells, keep the beat, and take back a wild island.",
+	"start_url": "./",
+	"scope": "./",
+	"display": "fullscreen",
+	"orientation": "landscape",
+	"background_color": "#0e1b22",
+	"theme_color": "#0e1b22",
+	"categories": [
+		"games"
+	],
+	"icons": [
+		{
+			"src": "icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png"
+		},
+		{
+			"src": "icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png"
+		},
+		{
+			"src": "icon-maskable.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
+		}
+	]
+}

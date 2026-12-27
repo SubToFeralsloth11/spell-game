@@ -4,12 +4,25 @@
 <meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'>
 <meta name='theme-color' content='#0e1b22'>
 <meta name='description' content='Sigilwild: draw sigils to cast spells, keep the beat, and take back a wild island.'>
+<meta name='apple-mobile-web-app-title' content='Sigilwild'>
+<link rel='manifest' href='manifest.json'>
 <style>
 html, body { background: #0e1b22; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #status { background: #0e1b22 !important; }
 #status-splash { display: none !important; }
 #status-progress { accent-color: #ffb43a; height: 10px; }
-#status::before { content: 'Sigilwild'; font: 700 min(15vw, 84px) Georgia, serif; color: #fff1cf; margin-bottom: 26px; }
+#status::before { content: 'Sigilwild'; padding-top: min(34vh, 190px); background: url(icon-512.png) center top / auto min(30vh, 170px) no-repeat; font: 700 min(15vw, 84px) Georgia, serif; color: #fff1cf; margin-bottom: 26px; }
+#save { position: fixed; inset: 0; z-index: 50; background: rgba(8, 18, 24, .8); display: flex; align-items: flex-start; justify-content: center; padding: 14px; box-sizing: border-box; overflow: auto; touch-action: auto; font: 600 17px system-ui, sans-serif; color: #f6ecd6; }
+#save > div { width: min(620px, 100%); background: #13262e; border: 2px solid #35525c; border-radius: 16px; padding: 16px 20px; box-sizing: border-box; }
+#save h2 { font: 700 26px Georgia, serif; margin: 0 0 6px; }
+#save p { margin: 0 0 10px; color: #c3cfcd; line-height: 1.35; }
+#save p.bad { color: #ff8a7f; }
+#save p.good { color: #8df59a; }
+#save textarea { width: 100%; height: 86px; box-sizing: border-box; resize: none; background: #0e1b22; color: #f6ecd6; border: 2px solid #35525c; border-radius: 10px; padding: 10px; font: 16px ui-monospace, monospace; word-break: break-all; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; touch-action: pan-y; }
+#save textarea:focus { outline: none; border-color: #ffb43a; }
+#save nav { display: flex; gap: 12px; margin-top: 10px; }
+#save button { flex: 1; min-height: 48px; border-radius: 10px; border: 2px solid #35525c; background: #1b343e; color: #f6ecd6; font: 700 18px system-ui, sans-serif; touch-action: manipulation; }
+#save button.main { background: #ffb43a; border-color: #ffb43a; color: #0e1b22; }
 #turn { display: none; position: fixed; inset: 0; z-index: 99; background: #0e1b22; color: #fff1cf; font: 600 22px system-ui, sans-serif; align-items: center; justify-content: center; flex-direction: column; gap: 26px; text-align: center; }
 #turn i { width: 54px; height: 96px; border: 5px solid #ffb43a; border-radius: 12px; animation: tilt 1.8s ease-in-out infinite; }
 @keyframes tilt { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
@@ -32,6 +45,49 @@ document.addEventListener('DOMContentLoaded', function () {
 	t.innerHTML = '<i></i><span>Turn your phone sideways to play</span>';
 	document.body.appendChild(t);
 });
+// Save codes use real page elements so copy, paste and the phone keyboard all work.
+window.swSave = {
+	box: null, sure: false,
+	make: function (title, text, main) {
+		this.close();
+		var b = this.box = document.createElement('div'), self = this;
+		b.id = 'save';
+		b.innerHTML = '<div role=dialog aria-modal=true><h2></h2><p aria-live=polite></p><textarea spellcheck=false autocapitalize=off autocomplete=off aria-label=Code></textarea><nav><button>Close</button><button class=main></button></nav></div>';
+		this.h = b.querySelector('h2'); this.p = b.querySelector('p'); this.t = b.querySelector('textarea'); this.m = b.querySelector('.main');
+		this.h.textContent = title; this.p.textContent = text; this.m.textContent = main;
+		b.querySelector('button').onclick = function () { self.close(); };
+		b.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape') self.close(); });
+		document.body.appendChild(b);
+	},
+	show: function (code) {
+		this.make('Your save code', 'Copy this, then paste it into Sigilwild on your other device.', 'Copy');
+		var self = this, t = this.t;
+		t.value = code; t.readOnly = true;
+		this.m.onclick = function () {
+			var done = function () { self.m.textContent = 'Copied'; };
+			var old = function () {
+				t.focus(); t.select(); t.setSelectionRange(0, code.length);
+				if (document.execCommand('copy')) done();
+				else { self.p.textContent = 'Your browser blocked copying. Press and hold the code to copy it.'; self.p.className = 'bad'; }
+			};
+			if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, old); else old();
+		};
+	},
+	ask: function (cb) {
+		this.make('Use save code', 'Paste the code from your other device.', 'Check code');
+		var self = this;
+		this.sure = false;
+		this.t.oninput = function () { self.sure = false; self.m.textContent = 'Check code'; };
+		this.m.onclick = function () { cb(self.t.value, self.sure); };
+	},
+	reply: function (ok, text) {
+		if (!this.box) return;
+		this.sure = ok;
+		this.p.textContent = text; this.p.className = ok ? 'good' : 'bad';
+		this.m.textContent = ok ? 'Use this save' : 'Check code';
+	},
+	close: function () { if (this.box) { this.box.remove(); this.box = null; var c = document.querySelector('canvas'); if (c) c.focus(); } }
+};
 // Music decodes off the main thread here, because decoding a song inside the game would freeze a frame.
 window.swMusic = {
 	ctx: null, gain: null, cur: null, want: '', bufs: {}, vol: 0.2,
@@ -75,5 +131,5 @@ window.swMusic = {
 	}
 };
 document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
-document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+document.addEventListener('contextmenu', function (e) { if (!e.target.closest || !e.target.closest('#save')) e.preventDefault(); });
 </script>

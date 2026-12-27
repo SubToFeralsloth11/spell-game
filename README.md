@@ -18,10 +18,14 @@ Draw sigils to cast spells, start the next one on the beat, and take back a wild
 - Spells are earned at shrines, each with its own test of skill. Four Grand Spells wait behind Master Trials in the arenas of beaten bosses.
 - The smith in Lanternrest makes and upgrades staves and clothes.
 
+- **Moving devices:** Menu, Settings, Copy save code. On the other device choose Use save code on the title screen.
+- **Install it:** use Add to Home Screen in your phone's browser. On iPhone the installed app keeps its own save, so bring yours over with a code.
+
 ## Building
 
 - `tools/build_web.sh` exports to `build/web`. Add `--deploy` to publish to the `gh-pages` branch.
 - `~/.agents/bin/gt test . --script res://tests/run_tests.gd` runs the tests.
+- `web/logo.svg` is the logo. `tools/icons.gd` renders every icon size from it.
 - `modelz build tools/models.py`, `python3 tools/world.py` and `python3 tools/audio.py` rebuild the models, island and sound.
 
 Fonts: Almendra and Alegreya Sans, both under the SIL Open Font License.
