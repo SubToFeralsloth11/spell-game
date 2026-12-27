@@ -111,7 +111,7 @@ func _run() -> void:
 			await snap("m_" + m)
 			G.hud.resume()
 	if on("trials"):
-		for t in ["frost", "gale", "stone", "ward"]:
+		for t in ["frost", "gale", "stone", "ward", "time"]:
 			at(0, 4)
 			G.hud.trial(t)
 			await wait(0.4)

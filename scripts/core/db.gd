@@ -145,15 +145,15 @@ const RELICS := {
 
 # Each shrine teaches one spell through its own kind of test.
 const TRIALS := {
-	"frost": {"kind": "trace", "name": "Trial of the Steady Hand", "text": "Trace the glowing sigil three times. The guide fades each time."},
+	"frost": {"kind": "trace", "name": "Trial of the Steady Hand", "text": "Trace the glowing sigil three times. The last one is a race."},
 	"gale": {"kind": "follow", "name": "Trial of the Wisp", "text": "Hold your finger on the wisp and stay with it as it flies."},
 	"stone": {"kind": "pulse", "name": "Trial of the Heartbeat", "text": "Tap each stone as its ring closes."},
 	"serpent": {"kind": "follow", "name": "Trial of the River", "text": "Stay with the wisp. This one changes its mind."},
-	"ward": {"kind": "echo", "name": "Trial of Memory", "text": "Watch the sigils, then draw them back in order."},
+	"ward": {"kind": "guard", "name": "Trial of the Shield", "text": "Drag to turn the shield. Block the sparks before they reach the seal."},
 	"storm": {"kind": "pulse", "name": "Trial of Thunder", "text": "Tap each spark as its ring closes. It will not wait."},
-	"mend": {"kind": "trace", "name": "Trial of the Quiet Heart", "text": "Trace the heart. The last one is from memory."},
+	"mend": {"kind": "trace", "name": "Trial of the Quiet Heart", "text": "Trace the heart. The last one has to be quick."},
 	"meteor": {"kind": "pulse", "name": "Trial of the Falling Sky", "text": "Tap the rings in time. Some come in pairs."},
-	"time": {"kind": "echo", "name": "Trial of Lost Hours", "text": "Watch, remember, and draw it back. Longer each round."},
+	"time": {"kind": "guard", "name": "Trial of Lost Hours", "text": "Block the white sparks. Let the gold rings through."},
 	"void": {"kind": "follow", "name": "Trial of the Deep", "text": "Follow the wisp into the spiral without losing it."},
 	"star": {"kind": "trace", "name": "Trial of the Last Light", "text": "Five lines, one breath. Trace the star."},
 	"tide": {"kind": "master", "name": "Master Trial of the Deep Sea", "text": "Three tests in a row: trace, follow, and pulse. No second chances between them."},
