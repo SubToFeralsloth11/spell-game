@@ -8,7 +8,8 @@ var _last := {}
 var _music: Array[AudioStreamPlayer] = []
 var _cur := 0
 var _track := ""
-var _unlocked := false
+var _web := OS.has_feature("web")
+var _web_vol := -1.0
 
 
 func _ready() -> void:
@@ -22,6 +23,18 @@ func _ready() -> void:
 		m.volume_db = -60
 		add_child(m)
 		_music.append(m)
+
+
+## Loads every sound up front, so nothing decodes in the middle of a fight.
+func preload_all() -> void:
+	for f in DirAccess.get_files_at("res://assets/sfx"):
+		var id := f.get_basename().get_basename()
+		if f.ends_with(".import") and not _streams.has(id):
+			var s: AudioStream = load("res://assets/sfx/%s.wav" % id)
+			_streams[id] = s
+			if _web:
+				AudioServer.register_stream_as_sample(s)
+				await get_tree().process_frame
 
 
 func play(id: String, vol := 0.0, pitch := 1.0, vary := 0.06) -> void:
@@ -45,6 +58,9 @@ func music(id: String) -> void:
 	if id == _track or G.test_mode:
 		return
 	_track = id
+	if _web:
+		JavaScriptBridge.eval("window.swMusic.play('%s')" % id, true)
+		return
 	_cur = 1 - _cur
 	var m := _music[_cur]
 	var s: AudioStreamOggVorbis = load("res://assets/music/%s.ogg" % id)
@@ -55,6 +71,11 @@ func music(id: String) -> void:
 
 
 func _process(d: float) -> void:
+	if _web:
+		if _web_vol != P.settings.music:
+			_web_vol = P.settings.music
+			JavaScriptBridge.eval("window.swMusic.volume(%f)" % (_web_vol * 0.32), true)
+		return
 	var target := -13.0 + linear_to_db(maxf(P.settings.music, 0.0001))
 	for i in 2:
 		var m := _music[i]

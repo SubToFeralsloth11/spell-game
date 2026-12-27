@@ -15,7 +15,7 @@ dedicated_server=false
 custom_features=""
 export_filter="all_resources"
 include_filter="data/*.bin, data/*.json"
-exclude_filter="tests/*, tools/*, web/*"
+exclude_filter="tests/*, tools/*, web/*, assets/music/*"
 export_path="build/web/index.html"
 patches=PackedStringArray()
 encryption_include_filters=""
@@ -45,6 +45,8 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
 P
 rm -rf build/web && mkdir -p build/web
 ~/.agents/bin/heavy 400 godot --headless --path . --export-release "Web" build/web/index.html
+mkdir -p build/web/music
+for f in assets/music/*.ogg; do ffmpeg -y -loglevel error -i "$f" -c:a libmp3lame -b:a 96k "build/web/music/$(basename "$f" .ogg).mp3"; done
 touch build/web/.nojekyll
 ls -la build/web
 if [[ "${1:-}" == "--deploy" ]]; then

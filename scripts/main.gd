@@ -17,6 +17,8 @@ var _zoom := 1.0
 var _save_t := 0.0
 var _q_t := 0.0
 var _q_frames := 0
+var _q_slow := 0              # slow seconds in a row
+var _q_late := 0              # late frames this second
 var _q_hold := 0.0
 var _scale_3d := 1.0
 var _max_scale := 1.0
@@ -53,6 +55,7 @@ func _ready() -> void:
 	apply_quality()
 	Recognizer.read(PackedVector2Array([Vector2(0, 0), Vector2(50, 90), Vector2(100, 0)]), DB.SPELL_ORDER)
 	_snap_cam()
+	await Sfx.preload_all()
 	await _warm_up()
 	state = "title"
 	G.hud.loaded()
@@ -308,16 +311,22 @@ func _set_quality() -> void:
 func _measure(real: float) -> void:
 	_q_t += real
 	_q_frames += 1
+	if real > 0.0215:
+		_q_late += 1
 	if _q_t < 1.0:
 		return
 	fps = _q_frames / _q_t
+	# One hitch is not a slow device. Most frames have to be late, three seconds running.
+	_q_slow = _q_slow + 1 if _q_late > _q_frames * 0.4 else 0
+	_q_late = 0
 	_q_t = 0.0
 	_q_frames = 0
 	if state == "load" or P.settings.quality != "auto" or G.test_mode:
 		return
 	_q_hold = maxf(_q_hold - 1.0, 0.0)
-	if fps < 50.0 and _q_hold <= 0.0:
-		_q_hold = 2.0
+	if _q_slow >= 3 and _q_hold <= 0.0:
+		_q_hold = 3.0
+		_q_slow = 0
 		if _scale_3d > _max_scale * 0.72:
 			_scale_3d = maxf(_scale_3d * 0.85, _max_scale * 0.7)
 		elif quality > 0:
