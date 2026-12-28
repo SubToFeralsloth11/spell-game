@@ -577,6 +577,7 @@ func _c_guardian(m: float, _q: float, aim: Vector3, lv: int) -> void:
 	for k in (2 if lv >= 5 else 1):
 		var z := Zone.new()
 		z.kind = "guardian"
+		z.q = 1.0 if k == 0 else -1.0          # which side of you it keeps to
 		z.pos = G.world.slide(me(), me() + aim.rotated(Vector3.UP, (k * 1.4 - 0.7) if lv >= 5 else 0.35) * 3.0, 0.8)
 		z.dur = 16.0 if lv < 2 else 22.0
 		z.dmg = 38.0 * m * (1.0 if lv < 3 else 1.35)
@@ -957,9 +958,12 @@ func _zones(dt: float) -> void:
 func _guardian(z: Zone, dt: float) -> void:
 	var rg: Rig = z.node
 	var foe := nearest(z.pos, 22.0)
-	var goal := foe.position if foe else G.player.position + Vector3(2.4, 0, 1.4)
+	var goal := foe.position if foe else G.player.position + G.player.face.rotated(Vector3.UP, PI / 2 * z.q) * 3.6 - G.player.face * 0.8
 	var gap := G.dist(z.pos, goal)
-	var reach := (foe.radius if foe else 0.0) + 2.3
+	var reach := foe.radius + 2.3 if foe else 0.6
+	for o: Zone in zones:
+		if o != z and o.kind == "guardian" and G.dist(o.pos, z.pos) < 3.2:
+			z.pos = G.world.slide(z.pos, z.pos - G.dir_to(z.pos, o.pos) * 4.0 * dt, 0.8)
 	var go := G.dir_to(z.pos, goal)
 	var rise := smoothstep(0.0, 0.7, z.t) * (1.0 - smoothstep(z.dur - 0.6, z.dur, z.t))
 	var walking := gap > reach and z.t > 0.8 and rg.windup <= 0.0
@@ -970,7 +974,7 @@ func _guardian(z: Zone, dt: float) -> void:
 		z.pos = G.world.slide(z.pos, z.pos + go * (7.5 if gap > 8.0 else 5.0) * dt, 0.8)
 	var y := G.world.ground(z.pos.x, z.pos.z)
 	rg.position = Vector3(z.pos.x, y - 3.6 * (1.0 - rise), z.pos.z)
-	if gap > 0.5:
+	if gap > 0.7:
 		rg.rotation.y = lerp_angle(rg.rotation.y, atan2(go.x, go.z), minf(dt * 9.0, 1.0))
 	rg.animate("biped", dt, 5.0 if walking else 0.0)
 	if z.tele:

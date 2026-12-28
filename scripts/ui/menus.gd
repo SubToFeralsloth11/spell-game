@@ -1129,6 +1129,11 @@ func trial_end(id: String, ok: bool, stars: int, isnew: bool) -> void:
 			var e := P.add_essence(10 * stars + P.level * 2)
 			_para(v, "+%d essence" % e, UI.BLUE, 22)
 		P.save_game()
+		if not id in P.deck:
+			_para(v, "Your hand is full. Put a sigil away in the book to make room for this one.", UI.TEXT, 22)
+			v.add_child(UI.button("Open the book", func():
+				G.hud.end_trial()
+				G.hud.open("spells")))
 		v.add_child(UI.button("Take it with you", func(): G.hud.end_trial(), true))
 	else:
 		_title(v, "The shrine goes quiet", UI.TEXT, 38)

@@ -24,7 +24,7 @@ func setup_boss(b: String, lv: int, pos: Vector3) -> void:
 	awake = true
 	max_hp *= 2.0
 	hp = max_hp
-	dmg = def.dmg * (1.0 + (lv - 1) * 0.07)
+	dmg = def.dmg * (1.0 + (lv - 1) * 0.07) * (1.0 + DB.beyond(lv) * 0.75)
 	cd = 1.6
 	if def.has("worm"):
 		for i in 8:

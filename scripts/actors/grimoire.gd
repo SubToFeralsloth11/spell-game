@@ -143,7 +143,6 @@ func _c_leap(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
 	G.fx.burst(pl.position, Color("ffc98a"), 14, 7.0, 0.5, 0.5, Fx.SMOKE, -1.0, 0.1)
 	var mark := G.fx.tele(4, to, Vector3.FORWARD, Vector2.ONE * r * 2.0, Color("ffc98a"))
 	pl.launch(to, 0.72, 5.0, "leap", func():
-		G.fx.tele_free(mark)
 		pl.rig.play("slam")
 		pl.rig.act_t = 0.36
 		G.fx.explosion(pl.position, Color("ffc98a"), r)
@@ -156,7 +155,7 @@ func _c_leap(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
 			_spike_ring(pl.position, r + 1.0, 14, 30.0 * m, "leap")
 		if _drop_storm > 0.0:
 			_crown(pl.position, _drop_storm)
-			_drop_storm = 0.0)
+			_drop_storm = 0.0, mark)
 
 
 var _drop_storm := 0.0
@@ -343,7 +342,7 @@ func _c_quake(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
 
 # ---------------------------------------------------------------- grand
 func _c_thunderbird(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
-	var z := _zone("thunderbird", me(), 7.0, 10.0 + (4.0 if lv >= 2 else 0.0) + (4.0 if lv >= 4 else 0.0), 42.0 * m)
+	var z := _zone("thunderbird", me(), 5.5, 10.0 + (4.0 if lv >= 2 else 0.0) + (4.0 if lv >= 4 else 0.0), 42.0 * m)
 	var r := Rig.make("thunderbird")
 	r.scale = Vector3.ONE * 1.15
 	add_child(r)
@@ -552,8 +551,12 @@ func _more_zones(z: Zone, dt: float, gy: float) -> void:
 			var side := z.dir.rotated(Vector3.UP, PI / 2)
 			var o := z.pos + Vector3(0, 1.2, 0) + z.dir * 0.8
 			for i in 6:
-				var w := (i - 2.5) * 0.13 * (1.0 + sin(G.now * 9.0 + i) * 0.4)
-				G.fx.beam(o + side * w * 0.3, o + z.dir * z.r + side * w * 2.2, RAINBOW[i], 0.32, 0.07)
+				var w := (i - 2.5) * 0.20 * (1.0 + sin(G.now * 9.0 + i) * 0.3)
+				# drawn in overlapping lengths, because a single streak fades toward its ends
+				var a0 := o + side * w * 0.3
+				var a1 := o + z.dir * z.r + side * w * 2.2
+				for k in 4:
+					G.fx.beam(a0.lerp(a1, maxf(k * 0.25 - 0.14, -0.05)), a0.lerp(a1, k * 0.25 + 0.36), Color(RAINBOW[i], 0.6), 0.24, 0.05)
 			G.fx.p(Fx.STAR, o + z.dir * randf() * z.r, Vector3(0, 1, 0), 0.9, 0.0, 0.3, RAINBOW.pick_random())
 			if z.tick <= 0.0:
 				z.tick = 0.15
@@ -605,7 +608,7 @@ func _more_zones(z: Zone, dt: float, gy: float) -> void:
 						break
 		"thunderbird":
 			var a := G.now * 1.5
-			var c := pl.position + Vector3(cos(a) * z.r, 6.2 + sin(a * 2.0) * 0.4, sin(a) * z.r - 2.0)
+			var c := pl.position + Vector3(cos(a) * z.r, 2.6 + sin(a * 2.0) * 0.5, sin(a) * z.r * 0.7 - 1.5)
 			var leave := smoothstep(z.dur - 0.9, z.dur, z.t)
 			c.y += leave * 14.0
 			var was := z.node.position
@@ -663,8 +666,8 @@ func _more_zones(z: Zone, dt: float, gy: float) -> void:
 			z.node.position = Vector3(z.pos.x, maxf(gy, 0.0) + lerpf(6.0, 0.4, sin(k * PI)), z.pos.z)
 			z.node.animate("fly", dt, 9.0)
 			var side := z.dir.rotated(Vector3.UP, PI / 2)
-			for i in 6:
-				G.fx.p(Fx.GLOW, z.node.position + side * randf_range(-z.r, z.r) + Vector3(0, 1.4, 0), -z.dir * 5.0 + Vector3(0, randf_range(0, 3), 0), 1.6, 0.2, 0.6, [Color("ff7a2f"), Color("ffc24a"), Color("fff0b0")][i % 3])
+			for i in 3:
+				G.fx.p(Fx.GLOW, z.node.position + side * randf_range(-z.r, z.r) + Vector3(0, 1.4, 0), -z.dir * 5.0 + Vector3(0, randf_range(0, 3), 0), 1.3, 0.1, 0.42, [Color("ff7a2f"), Color("ffc24a"), Color("fff0b0")][i % 3])
 			for e: Enemy in G.director.enemies.duplicate():
 				var rel := G.flat(e.position - z.pos)
 				if not e.dead and absf(rel.dot(z.dir)) < 2.2 + e.radius and absf(rel.dot(side)) < z.r + e.radius:
@@ -678,8 +681,8 @@ func _more_zones(z: Zone, dt: float, gy: float) -> void:
 				pl.heal(P.max_hp() * 0.3)
 		"blacksun":
 			var fall := smoothstep(z.dur - 0.45, z.dur, z.t)
-			var c := Vector3(z.pos.x, gy + lerpf(7.0, 0.8, fall), z.pos.z)
-			var s0 := (1.6 + minf(z.t, 1.0) * 2.6)
+			var c := Vector3(z.pos.x, gy + lerpf(4.6, 0.8, fall), z.pos.z)
+			var s0 := (1.4 + minf(z.t, 1.0) * 2.0)
 			G.fx.tele_set(z.tele, -G.now)
 			for i in 3:
 				G.fx.p(Fx.SMOKE, c, Vector3.ZERO, s0 * 1.5, s0 * 1.5, 0.09, Color(0.03, 0.0, 0.06, 1.0), 0.0, 0.0, 0.0)

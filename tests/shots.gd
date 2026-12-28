@@ -74,12 +74,15 @@ func _run() -> void:
 		for s in DB.SPELL_ORDER:
 			if s in ["ember", "serpent", "time", "mend"]: continue
 			at(-40, 60)
+			await wait(0.35)
+			G.hud.banner_t = 9.0
+			G.hud.toasts.clear()
 			foes(["boar", "slime", "spore", "slime", "boar"], 9)
 			for e in G.director.enemies: e.stun_t = 9.0
 			G.player.mana = 999
 			G.spells.cds.clear()
 			main.cast_sigil({"id": s, "q": 0.95, "dir": Vector2(0, -1), "ideal": PackedVector2Array()})
-			await wait({"meteor": 1.02, "nova": 1.42, "star": 0.9, "void": 1.2, "gale": 1.0, "dragon": 0.8, "guardian": 1.4, "tide": 0.6, "blink": 0.12, "leap": 0.4, "flight": 0.8, "grapple": 0.14, "haste": 0.5, "blades": 0.8, "prism": 0.7, "mirror": 0.7, "venom": 1.0, "mines": 0.45, "quake": 0.7, "thunderbird": 1.9, "worldtree": 1.5, "phoenix": 0.75, "blacksun": 1.8, "recall": 0.4}.get(s, 0.28))
+			await wait({"meteor": 1.02, "nova": 1.42, "star": 0.9, "void": 1.2, "gale": 1.0, "dragon": 0.8, "guardian": 2.2, "tide": 0.6, "blink": 0.12, "leap": 0.4, "flight": 0.8, "grapple": 0.14, "haste": 0.5, "blades": 0.8, "prism": 0.7, "mirror": 0.7, "venom": 1.0, "mines": 0.45, "quake": 0.7, "thunderbird": 1.9, "worldtree": 1.5, "phoenix": 0.75, "blacksun": 1.8, "recall": 0.4}.get(s, 0.28))
 			await snap("s_" + s)
 	if on("stroke"):
 		at(-40, 60)
@@ -105,6 +108,7 @@ func _run() -> void:
 		P.level = 40
 		await wait(1.6)
 		G.player.hp = P.max_hp()
+		G.hud.banner_t = 9.0
 		await snap("r%d" % w[0])
 	if on("landings"):
 		for w in [1, 2, 3]:

@@ -187,7 +187,7 @@ func _ambient(dt: float) -> void:
 	var p := _ring_spot(20.0, 28.0)
 	if p != Vector3.INF:
 		var reg := G.world.region_at(p)
-		_pack(p, reg, randi_range(2, 3 + mini(P.level / 6, 3)), "", 0.10 + 0.08 * G.world.night if P.level >= 3 else 0.0)
+		_pack(p, reg, randi_range(2, 3 + mini(P.level / 6, 3)) + (1 if reg > 5 else 0), "", 0.10 + 0.08 * G.world.night if P.level >= 3 else 0.0)
 
 
 func killed(e: Enemy, spell: String) -> void:

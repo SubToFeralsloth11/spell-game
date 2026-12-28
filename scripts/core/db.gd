@@ -16,7 +16,7 @@ const WORLDS := [
 	{"name": "The Unwritten", "need": "vharax", "col": Color("b9c8ff"), "desc": "One long line of ink, winding in to the last page.", "from": 63},
 ]
 const BOSS_ORDER := ["bramblemaw", "mother_mire", "rimewyrm", "colossus", "hollow_king", "unspoken", "roc_queen", "thunderlord", "glass_empress", "cinderjaw", "engine_nine", "vharax", "fold_wyrm", "archivist", "author"]
-const DECK := 16               # how many sigils can be readied at once
+const DECK := 20               # how many sigils can be readied at once
 
 const SPELL_ORDER := ["ember", "frost", "gale", "stone", "serpent", "ward", "storm", "mend", "meteor", "time", "void", "star", "tide", "guardian", "dragon", "nova",
 	"blink", "haste", "grapple", "leap", "recall", "flight", "blades", "prism", "mirror", "venom", "mines", "quake", "thunderbird", "worldtree", "phoenix", "blacksun"]
@@ -442,14 +442,19 @@ static func has_beacons(boss: String) -> bool:
 	return BOSSES[boss].region > 5
 
 
+## 0 on the home island, rising to 1 in Skyreach: new spells, inks and Surge need something to push against.
+static func beyond(lv: int) -> float:
+	return clampf((lv - 27) / 8.0, 0.0, 1.0)
+
+
 ## Monster toughness by level, matched to how fast a player's own power compounds. Tuned with tests/balance.gd.
 static func hp_mult(lv: int) -> float:
 	var n := lv - 1.0
-	return 1.0 + n * 0.24 + n * n * 0.011
+	return (1.0 + n * 0.24 + n * n * 0.011) * (1.0 + beyond(lv) * 1.3)
 
 
 static func dmg_mult(lv: int) -> float:
-	return 1.0 + (lv - 1.0) * 0.085
+	return (1.0 + (lv - 1.0) * 0.085) * (1.0 + beyond(lv) * 0.95)
 
 
 static func upgrade_cost(lv: int) -> int:

@@ -304,7 +304,7 @@ bake(3, 4303, dict(
     beacons=[(0, *off(.11, 20)), (0, *off(.235, -20)), (1, *off(.49, 18)), (1, *off(.575, -18)), (2, *off(.80, 14)), (2, *off(.875, -12))],
     paths=list(zip(SP[:-1], SP[1:])),
     isles=[(0, 325, 325), (0, -325, 325), (1, -325, -325), (1, 325, -325)],
-    pal=[('ece8da', 'f8f5ea', 'd9d6cc'), ('36406e', '444f82', '2a3259'), ('1d1a26', '2a2636', '14121b')],
+    pal=[('ece8da', 'f8f5ea', 'd9d6cc'), ('36406e', '444f82', '2a3259'), ('3a3448', '4a4360', '2b2738')],
     rock=('b9b6ae', '20284a', '4a3b2a'), shore=('55535c', '151a33', '6b5426'), path=('c9b98f', '8fa0d8', 'c9a24a'),
     grass=(.45, .35, .1), dens=(.6, .7, .6), trees=('papertree',), sea='1b1a26', paint=lines,
     mix=[(('papertree', 5), ('quill', 1), ('inkspire', 1.2), ('inkpot', .8), ('flower', 2)), (('bookstack', 3.4), ('lampstar', 2), ('icecrystal', 1.2), ('papertree', 1), ('pillar', .8)),

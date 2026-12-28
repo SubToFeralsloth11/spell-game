@@ -11,12 +11,22 @@ func gear(lv: int) -> void:
 	P.reset()
 	P.tutorial = 3
 	P.level = lv
-	var order: Array = DB.SPELL_ORDER.slice(0, clampi(2 + lv / 2, 3, 12))
-	for id in order: P.spells[id] = {"lv": clampi(1 + lv / 6, 1, 5), "stars": 2}
-	P.boons = {"power": lv / 5, "hp": lv / 6, "crit": lv / 8}
-	P.gear = {"robe": lv / 3, "hat": lv / 4, "boots": lv / 5}
-	P.staves = {"oak": 1 + lv / 4}
+	if lv > 28: P.bosses = DB.BOSS_ORDER.slice(0, 6)
+	var order: Array = DB.SPELL_ORDER.slice(0, clampi(2 + lv / 2, 3, 16))
+	for id in order: P.learn(id, 2)
+	for id in P.spells: P.spells[id].lv = clampi(1 + lv / 6, 1, 5) if lv < 29 else clampi(5 + (lv - 29) / 9, 5, 10)
+	P.boons = {"power": mini(lv / 5, 8), "hp": mini(lv / 6, 6), "crit": mini(lv / 8, 5), "bark": clampi((lv - 28) / 9, 0, 5), "artist": clampi((lv - 28) / 12, 0, 4)}
+	P.gear = {"robe": mini(lv / 3, 20), "hat": mini(lv / 4, 20), "boots": mini(lv / 5, 20)}
+	P.staves = {"oak": 1 + mini(lv / 4, 20)}
+	if lv > 33:
+		P.relics = ["stormplume", "inkpot", "lens", "hourglass"]
+		P.equipped = P.relics.duplicate()
 	G.player.refill()
+
+func _spot(r: int) -> Vector3:
+	for q in G.world.pois:
+		if q.kind == "waystone" and q.region == r and G.world.from_hub(Vector3(q.x, 0, q.z)) > 40.0: return Vector3(q.x + 5, 0, q.z + 5)
+	return Vector3.ZERO
 
 func play(limit: float) -> Dictionary:
 	var t := 0.0
@@ -40,6 +50,7 @@ func play(limit: float) -> Dictionary:
 			if cast_t <= 0.0:
 				cast_t = randf_range(1.15, 1.9)
 				var ready: Array = P.known().filter(func(s): return G.spells.ready_state(s) == "" and (s != "mend" or G.player.hp < P.max_hp() * 0.55))
+				if G.player.surge >= 100.0: G.player.start_surge()
 				var id: String = ready.pick_random() if ready.size() > 0 else "ember"
 				for x in G.director.enemies:
 					if x.locks.size() > 0 and randf() < 0.7: id = x.locks[0]
@@ -72,13 +83,16 @@ func _run() -> void:
 	main.set_process(false)
 	main.start(true)
 	var spots := [Vector3(-40, 0, 60), Vector3(-190, 0, 10), Vector3(20, 0, -190), Vector3(190, 0, 20), Vector3(20, 0, 195)]
-	for r in 5:
+	var only: Array = Array(OS.get_cmdline_user_args()).filter(func(a): return a.is_valid_int()).map(func(a): return int(a))
+	for r in 15:
+		if r == 5 or not only.is_empty() and not r in only: continue
+		main.cross(DB.world_of(r))
 		var sum := {"t": 0.0, "lost": 0.0, "downs": 0}
 		for k in 8:
 			gear(DB.REGION_LEVEL[r] + 1)
 			G.director.reset()
 			G.spells.clear()
-			main.warp(spots[r])
+			main.warp(spots[r] if r < 5 else _spot(r))
 			for q in G.world.pois: P.camps[q.id] = 9e12
 			G.director.event_cd = 999.0
 			G.director.spawn_cd = 999.0
@@ -87,6 +101,8 @@ func _run() -> void:
 			for x in sum: sum[x] += o[x]
 		print("region %d  level %d: %.1f s per pack, loses %.0f%% health, %d downs in 8" % [r, DB.REGION_LEVEL[r] + 1, sum.t / 8, sum.lost / 8 * 100, sum.downs])
 	for b in DB.BOSSES:
+		if not only.is_empty() and not DB.BOSSES[b].region in only: continue
+		main.cross(DB.world_of(DB.BOSSES[b].region))
 		var res := []
 		for k in 3:
 			gear(DB.BOSSES[b].lv)

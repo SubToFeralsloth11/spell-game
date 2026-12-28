@@ -21,7 +21,7 @@ var wid := -1                  # which world is loaded, 0..3
 var hub := Vector3.ZERO        # the safe place monsters keep away from
 var n: int
 var half: float
-var cell: float
+var cell := 2.0
 var pois: Array
 var heights: PackedFloat32Array
 var regions: PackedByteArray

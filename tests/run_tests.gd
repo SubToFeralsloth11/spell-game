@@ -127,9 +127,10 @@ func _run() -> void:
 	# every spell, every level, on a crowd
 	for id in DB.SPELL_ORDER:
 		P.learn(id, 1)
-	ok(P.deck.size() == DB.DECK, "only sixteen sigils fit in hand")
+	ok(P.deck.size() == DB.DECK, "the hand holds only so many sigils")
+	ok(not P.ready_spell("blacksun"), "a full hand turns a new sigil away")
 	P.rest_spell("nova")
-	ok(P.ready_spell("blink") and "blink" in P.deck and not "nova" in P.deck, "a sigil can be swapped into the hand")
+	ok(P.ready_spell("blacksun") and "blacksun" in P.deck and not "nova" in P.deck, "a sigil can be swapped into the hand")
 	for q in G.world.pois: P.camps[q.id] = 9e12
 	main.warp(Vector3(-40, 0, 60))
 	for lv in [1, 5]:
@@ -424,6 +425,12 @@ func mechanics() -> void:
 			step(12)
 		ok(e.dead or e.hp < before, "the golem hurts monsters")
 		ok(e.dead or e.lured, "monsters near the golem go for it, not you")
+	quiet_field()
+	P.spells.guardian.lv = 5
+	cast("guardian")
+	step(150)
+	g = G.spells.zones.filter(func(z): return z.kind == "guardian")
+	ok(g.size() == 2 and G.dist(g[0].pos, g[1].pos) > 3.0 and G.dist(g[0].pos, G.player.position) > 1.5, "two golems stand apart, and not on top of you")
 	# movement spells
 	quiet_field()
 	var p0: Vector3 = G.player.position
@@ -583,6 +590,7 @@ func mechanics() -> void:
 
 
 func worlds() -> void:
+	G.player.alive = true      # the last ruler may have landed a blow on its way out
 	for w in [1, 2, 3, 0]:
 		G.director.reset()
 		calm_menus()
@@ -614,6 +622,7 @@ func worlds() -> void:
 	G.director._start_beacon(q)
 	for i in 80:
 		G.player.hp = P.max_hp()
+		G.player.inv = 9.0
 		step(10)
 		calm_menus()
 		for e in G.director.enemies.duplicate():

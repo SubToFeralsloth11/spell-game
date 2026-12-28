@@ -83,6 +83,7 @@ func refill() -> void:
 
 ## Ends every leap, flight and echo, and puts both feet down.
 func ground_me() -> void:
+	G.fx.tele_free(hop.get("mark"))
 	hop = {}
 	fly_t = 0.0
 	_alt = 0.0
@@ -222,8 +223,9 @@ func _turn_to(want: Vector3, k: float) -> void:
 
 
 ## Starts an arc through the air. Nothing on the ground can touch you until you land.
-func launch(to: Vector3, dur: float, high: float, pose: String, landed: Callable) -> void:
-	hop = {"from": position, "to": to, "t": 0.0, "dur": dur, "high": high, "pose": pose, "f": landed}
+func launch(to: Vector3, dur: float, high: float, pose: String, landed: Callable, mark: MeshInstance3D = null) -> void:
+	G.fx.tele_free(hop.get("mark"))
+	hop = {"from": position, "to": to, "t": 0.0, "dur": dur, "high": high, "pose": pose, "f": landed, "mark": mark}
 	dash_t = 0.0
 	fly_t = 0.0
 	inv = maxf(inv, dur + 0.15)
@@ -243,6 +245,7 @@ func _hop(dt: float) -> void:
 		G.fx.p(Fx.STREAK, position + Vector3(randf_range(-.3, .3), 0.6, randf_range(-.3, .3)), Vector3(0, -3, 0), 0.2, 0.02, 0.4, Color("ffe0b0"), 0.0, 0.0, 0.8, 6.0)
 	if k >= 1.0:
 		var f: Callable = hop.f
+		G.fx.tele_free(hop.mark)
 		hop = {}
 		position.y = y1
 		f.call()

@@ -1087,7 +1087,7 @@ func _ai_kamikaze(_dt: float) -> void:
 			_go("wind")
 			G.director.hazard("circle", position, Vector3.ZERO, Vector2(3.4, 0), 0.75, dmg, null, {"col": Color("ff8a3d")})
 	elif _wind(0.75):
-		G.spells.area(position, 3.4, max_hp, "", {"raw": true})
+		G.spells.area(position, 3.4, max_hp, "", {"raw": true, "quiet": true})
 		if not dead:
 			hp = 0.0
 			_killed("")
