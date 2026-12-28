@@ -261,6 +261,7 @@ func cast_sigil(r: Dictionary, pts := PackedVector2Array()) -> void:
 
 # ---------------------------------------------------------------- loop
 func _process(real: float) -> void:
+	_pace()
 	_measure(real)
 	if state == "load" or G.player == null:
 		return
@@ -355,6 +356,18 @@ func _set_quality() -> void:
 	G.fx.density = [0.45, 0.7, 1.0, 1.0][quality]
 
 
+## Saves battery: never faster than 60, and half that while nothing is being fought.
+func _pace() -> void:
+	var want := 30 if state in ["title", "menu"] else 60
+	if Engine.max_fps == want:
+		return
+	Engine.max_fps = want
+	_q_t = 0.0
+	_q_frames = 0
+	_q_late = 0
+	_q_slow = 0
+
+
 ## Keeps the frame rate up by trading 3D pixels first, then shadows and grass. The interface stays sharp.
 func _measure(real: float) -> void:
 	_q_t += real
@@ -369,7 +382,7 @@ func _measure(real: float) -> void:
 	_q_late = 0
 	_q_t = 0.0
 	_q_frames = 0
-	if state == "load" or P.settings.quality != "auto" or G.test_mode:
+	if Engine.max_fps < 60 or state == "load" or P.settings.quality != "auto" or G.test_mode:
 		return
 	_q_hold = maxf(_q_hold - 1.0, 0.0)
 	if _q_slow >= 3 and _q_hold <= 0.0:

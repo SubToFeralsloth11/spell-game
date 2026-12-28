@@ -2,7 +2,10 @@ class_name Hud
 extends CanvasLayer
 ## In-game overlay and touch input. Left thumb walks, right thumb draws, a tap parries.
 
-var pad: Pad
+const PANEL_STEP := 1.0 / 15.0
+
+var panel: Panel15              # bars, minimap and spell strip, redrawn 15 times a second
+var pad: Pad                    # everything that has to move smoothly
 var menus: Menus
 var trial_ui: Trial
 var cover: ColorRect
@@ -13,6 +16,12 @@ class Pad extends Control:
 	var hud: Hud
 	func _draw() -> void:
 		hud.paint(self)
+
+
+class Panel15 extends Control:
+	var hud: Hud
+	func _draw() -> void:
+		hud.paint_panel(self)
 
 
 var joy_id := -99
@@ -45,12 +54,19 @@ var flash := 0.0
 var S := Vector2(1200, 600)
 var _fps_show := false
 var warm := false               # draws every glyph once behind the loading cover
+var _panel_t := 0.0
+var _panel_state := ""
 
 
 func _ready() -> void:
 	layer = 5
 	process_mode = PROCESS_MODE_ALWAYS
 	UI.setup()
+	panel = Panel15.new()
+	panel.hud = self
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
 	pad = Pad.new()
 	pad.hud = self
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -167,7 +183,7 @@ func trial(id: String) -> void:
 	G.main.state = "trial"
 	trial_ui = Trial.new()
 	add_child(trial_ui)
-	move_child(trial_ui, 1)
+	move_child(trial_ui, 2)
 	trial_ui.open(id)
 	trial_ui.finished.connect(func(ok: bool, stars: int):
 		var isnew := not P.spells.has(id)
@@ -457,6 +473,11 @@ func update(dt: float) -> void:
 	if trial_ui:
 		trial_ui.update(dt)
 	pad.queue_redraw()
+	_panel_t += dt
+	if _panel_t >= PANEL_STEP or _panel_state != G.main.state or P.tutorial < 3 or hurt_a > 0.0:
+		_panel_t = 0.0
+		_panel_state = G.main.state
+		panel.queue_redraw()
 
 
 # ---------------------------------------------------------------- painting
@@ -500,6 +521,13 @@ func _pop(ci: Control, p: Vector2, s: String, k: float, c: Color, f: Font, base 
 	ci.draw_set_transform(Vector2.ZERO)
 
 
+func paint_panel(ci: Control) -> void:
+	if warm or G.main == null or not G.main.state in ["play", "dead"]:
+		return
+	_paint_status(ci)
+	_paint_strip(ci)
+
+
 func paint(ci: Control) -> void:
 	if warm:
 		_paint_warm(ci)
@@ -510,8 +538,6 @@ func paint(ci: Control) -> void:
 	_paint_player(ci)
 	if G.main.state == "menu":
 		return
-	_paint_status(ci)
-	_paint_strip(ci)
 	_paint_controls(ci)
 	_paint_stroke(ci)
 	_paint_messages(ci)
