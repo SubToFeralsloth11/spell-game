@@ -2,7 +2,7 @@ class_name Fx
 extends Node3D
 ## Particles (one draw call), ground telegraphs, glowing shots and floating numbers.
 
-const MAX := 1500
+const MAX := 2200
 const ORBS := 96
 enum { GLOW, STREAK, RING, SHARD, STAR, SMOKE, LEAF }
 
@@ -30,7 +30,7 @@ func _ready() -> void:
 	_tele_mesh = ArrayMesh.new()
 	_tele_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, pm.get_mesh_arrays())
 	_tele_mesh.custom_aabb = AABB(Vector3(-1, -30, -1), Vector3(2, 60, 2))
-	for i in 34:
+	for i in 60:
 		var t := MeshInstance3D.new()
 		t.mesh = _tele_mesh
 		t.visible = false
@@ -41,6 +41,13 @@ func _ready() -> void:
 		t.material_override = m
 		add_child(t)
 		_tele.append(t)
+
+
+## Ground marks drape over the terrain, so they need the new one when the world changes.
+func new_ground() -> void:
+	for t in _tele:
+		t.visible = false
+		t.material_override.set_shader_parameter("height_tex", G.world.height_tex)
 
 
 func _make(n: int) -> MultiMesh:

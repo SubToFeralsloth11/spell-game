@@ -45,6 +45,19 @@ var _scan := 0.0
 var _safe := true
 var _mut_rain := 0.0
 var _glyph_mat := {}
+var _lures: Array = []         # golems and mirror images monsters would rather chase
+var trial_b := {}              # the beacon being lit: {q, wave, wait}
+var pet: Familiar
+
+
+## Where this monster should run instead of at you, or INF.
+func lure(e: Enemy) -> Vector3:
+	if _lures.is_empty() or e.is_boss():
+		return Vector3.INF
+	for l: Array in _lures:
+		if G.dist(e.position, l[0]) < l[1]:
+			return l[0]
+	return Vector3.INF
 
 
 func reset() -> void:
@@ -63,6 +76,7 @@ func reset() -> void:
 	muts = []
 	action = {}
 	_puzzle = {}
+	trial_b = {}
 	region = -1
 	G.world.storm = 0.0
 
@@ -125,13 +139,15 @@ func _pack(at: Vector3, reg: int, n: int, group := "", elite := 0.0) -> Array:
 	types = types.slice(0, 2)
 	# Now and then something wanders in from next door.
 	if P.level > 6 and randf() < 0.18:
-		types.append(DB.ENEMIES.keys().filter(func(k): return DB.ENEMIES[k].region >= 0 and DB.REGION_LEVEL[DB.ENEMIES[k].region] <= P.level).pick_random())
+		var near := DB.ENEMIES.keys().filter(func(k): return DB.ENEMIES[k].region >= 0 and DB.world_of(DB.ENEMIES[k].region) == G.world.wid and DB.REGION_LEVEL[DB.ENEMIES[k].region] <= P.level)
+		if near.size() > 0:
+			types.append(near.pick_random())
 	var out := []
 	var lv := enemy_level(reg)
 	var budget := n
 	while budget > 0:
 		var ty: String = types.pick_random()
-		var big: bool = DB.ENEMIES[ty].hp > 120
+		var big: bool = DB.ENEMIES[ty].hp > (120 if reg < 6 else 180)
 		budget -= 3 if big else 1
 		var a := randf() * TAU
 		var e := spawn(ty, lv, at + Vector3(cos(a), 0, sin(a)) * randf_range(1.0, 4.5))
@@ -151,13 +167,13 @@ func _ring_spot(lo: float, hi: float) -> Vector3:
 	for i in 14:
 		var a := randf() * TAU
 		var p := G.player.position + Vector3(cos(a), 0, sin(a) * 0.85) * randf_range(lo, hi)
-		if not G.world.blocked(p.x, p.z) and Vector2(p.x, p.z).length() > 30.0:
+		if not G.world.blocked(p.x, p.z) and G.world.from_hub(p) > 30.0:
 			return p
 	return Vector3.INF
 
 
 func _ambient(dt: float) -> void:
-	if _safe or boss or rift_on or not event.get("ambient", true):
+	if _safe or boss or rift_on or not trial_b.is_empty() or not event.get("ambient", true):
 		return
 	spawn_cd -= dt
 	if spawn_cd > 0.0 or in_combat():
@@ -188,6 +204,7 @@ func killed(e: Enemy, spell: String) -> void:
 	P.progress("nohit", 1)
 	if spell != "" and spell != "parry":
 		P.progress("kill_spell", 1, spell)
+	G.player.gain_surge(9.0 if e.elite else 2.5)
 	if e.elite:
 		P.progress("elite", 1)
 	if P.has_relic("inkpot"):
@@ -199,12 +216,16 @@ func killed(e: Enemy, spell: String) -> void:
 		return
 	var k := (3.0 if e.elite else 1.0) * (0.4 if e.mini else 1.0)
 	P.add_xp(int(ceil(e.def.xp * (1.0 + (e.level - 1) * 0.1) * k)))
-	var g := int(ceil(e.def.gold * (1.0 + e.level * 0.05) * k))
+	var g := int(ceil(e.def.gold * (1.0 + e.level * 0.05) * k * (2.0 if P.inked.get(spell, "") == "gilded" else 1.0) * (2.0 if has_mut("champions") else 1.0)))
 	drop("gold", pos, g)
 	if randf() < 0.35 * k:
 		drop("essence", pos, int(ceil((2 + e.level * 0.35) * k)))
 	if randf() < 0.13 + (0.12 if G.player.hp < P.max_hp() * 0.4 else 0.0):
 		drop("mote", pos, 1)
+	if P.level >= 4 and randf() < 0.16 * k:
+		drop("herb", pos, 1 + int(e.elite))
+	if e.elite and P.level >= 8 and randf() < 0.14:
+		drop("ink", pos, 1)
 	e.queue_free()
 	if e.group != "" and not enemies.any(func(o): return o.group == e.group):
 		_group_done(e.group, pos)
@@ -221,7 +242,7 @@ func drop(kind: String, pos: Vector3, amount: int) -> void:
 
 func _update_drops(dt: float) -> void:
 	var pl := G.player.position + Vector3(0, 0.9, 0)
-	var reach := 11.0 if P.has_relic("magnet") else 4.2
+	var reach := 14.0 if P.pet == "fam_crow" else (11.0 if P.has_relic("magnet") else 4.2)
 	for d: Dictionary in drops.duplicate():
 		d.t += dt
 		var to: Vector3 = pl - d.p
@@ -249,6 +270,15 @@ func _update_drops(dt: float) -> void:
 				"mote":
 					G.player.heal(P.max_hp() * 0.12)
 					Sfx.play("pickup", -3.0, 1.3)
+				"herb":
+					P.herbs += d.n
+					G.fx.number(pl + Vector3(0, 1.0, 0), "+%d herb" % d.n, Color("9dfc6a"), 0.8)
+					Sfx.play("pickup", -5.0, 0.8)
+				"ink":
+					var ink: String = DB.INKS.keys().pick_random()
+					P.give_ink(ink)
+					G.hud.toast("Found %s. The scribe in Lanternrest can use it." % DB.INKS[ink].name, DB.INKS[ink].col)
+					Sfx.play("chest", -4.0, 1.3)
 				"shard":
 					event.got = event.get("got", 0) + 1
 					P.add_essence(6)
@@ -259,7 +289,7 @@ func _update_drops(dt: float) -> void:
 
 func draw_drops() -> void:
 	for d: Dictionary in drops:
-		var col: Color = {"gold": Color("ffd34d"), "essence": Color("7fe9ff"), "mote": Color("ff7fa5"), "shard": Color("fff0b0")}[d.k]
+		var col: Color = {"gold": Color("ffd34d"), "essence": Color("7fe9ff"), "mote": Color("ff7fa5"), "shard": Color("fff0b0"), "herb": Color("8df05a"), "ink": Color("c98bff")}[d.k]
 		var big := 1.5 if d.k == "shard" else 1.0
 		G.fx.orb(d.p, Vector3.ZERO, col, 0.85 * big)
 		G.fx.orb(d.p, Vector3.ZERO, col, 0.5 * big, Fx.SHARD if d.k != "gold" else Fx.STAR)
@@ -279,7 +309,7 @@ func hazard(shape: String, pos: Vector3, dir: Vector3, size: Vector2, delay: flo
 	h.o = o
 	if src and shape != "circle" and not src.is_boss():
 		h.track = true
-		h.off = G.dir_to(src.position, G.player.position).signed_angle_to(h.dir, Vector3.UP)
+		h.off = G.dir_to(src.position, src.prey).signed_angle_to(h.dir, Vector3.UP)
 	var col := Color("ff4a3a")
 	match shape:
 		"circle":
@@ -318,7 +348,7 @@ func _update_hazards(dt: float) -> void:
 		G.fx.tele_set(h.mark, h.t / h.dur)
 		# Wind-ups follow you for the first half, then commit. That is the moment to move.
 		if h.track and h.t < h.dur * 0.5 and is_instance_valid(h.src):
-			var ahead := G.player.position + G.player.vel * minf(h.dur * 0.35, G.dist(h.src.position, G.player.position) / 24.0)
+			var ahead: Vector3 = h.src.prey + h.src._prey_vel() * minf(h.dur * 0.35, G.dist(h.src.position, h.src.prey) / 24.0)
 			var aim := G.dir_to(h.src.position, ahead)
 			h.pos = h.src.position
 			h.dir = aim.rotated(Vector3.UP, h.off)
@@ -360,6 +390,10 @@ func _update_hazards(dt: float) -> void:
 			else:
 				G.fx.burst(h.pos, col, 8, 7.0, 0.5, 0.5, Fx.SHARD, 12.0, 0.4)
 		if h.dmg > 0.0 and _inside(h, G.player.position):
+			if h.o.get("hush", false) and G.player.inv <= 0.0 and P.deck.size() > 3:
+				var id: String = P.deck.filter(func(x): return x != "ember").pick_random()
+				G.player.hush[id] = 7.0
+				G.fx.number(G.player.position + Vector3(0, 3.0, 0), "%s is silenced" % DB.SPELLS[id].name, Color("9db4ff"), 1.1)
 			var src = h.src if h.src and is_instance_valid(h.src) else null
 			if G.player.hurt(h.dmg, src) == "hit" and src and src.affix == "vampiric":
 				src.hp = minf(src.hp + src.max_hp * 0.12, src.max_hp)
@@ -408,7 +442,13 @@ func _update_waves(dt: float) -> void:
 # ---------------------------------------------------------------- frame
 func update(dt: float) -> void:
 	var pp := G.player.position
-	_safe = Vector2(pp.x, pp.z).length() < 24.0 and boss == null and not rift_on
+	_safe = G.world.from_hub(pp) < (24.0 if G.world.wid == 0 else 19.0) and boss == null and not rift_on
+	_lures.clear()
+	for z: Spells.Zone in G.spells.zones:
+		if z.kind == "guardian":
+			_lures.append([z.pos, 8.5])
+		elif z.kind == "mirror" and P.spell_lv("mirror") >= 4:
+			_lures.append([z.pos, 14.0])
 	var near := false
 	for e: Enemy in enemies.duplicate():
 		if e.dead:
@@ -427,6 +467,7 @@ func update(dt: float) -> void:
 	_combat_t = 2.2 if near else maxf(_combat_t - dt, 0.0)
 	if not near and _combat_t <= 0.0:
 		G.player.candle_used = false
+		G.player.crane_used = false
 	for s in steer.duplicate():
 		var sh: Spells.Shot = s[0]
 		if sh.life <= 0.0 or not sh.hostile or not sh in G.spells.shots:
@@ -445,16 +486,27 @@ func update(dt: float) -> void:
 		_scan = 0.2
 		_scan_pois()
 	_update_puzzle(dt)
+	_update_beacon(dt)
+	if pet == null or pet.id != P.pet:
+		if pet:
+			pet.queue_free()
+			pet = null
+		if P.pet != "":
+			pet = Familiar.new()
+			add_child(pet)
+			pet.setup(P.pet)
+	if pet:
+		pet.update(dt)
 	if rift_on:
 		_update_rift(dt)
-	elif boss == null:
+	elif boss == null and trial_b.is_empty():
 		_update_event(dt)
 	_tutorial()
 	if boss and not rift_on:
 		var c := Vector3(boss_poi.x, 0, boss_poi.z)
 		var rel := G.flat(pp) - c
 		var lim: float = boss_poi.rad + 3.0
-		if rel.length() > lim:
+		if rel.length() > lim and not G.player.airborne():
 			var q := c + rel.normalized() * lim
 			G.player.position = Vector3(q.x, pp.y, q.z)
 	var reg := G.world.region_at(pp)
@@ -475,8 +527,7 @@ func _node_for(q: Dictionary) -> Node3D:
 		"shrine":
 			_mesh(root, "shrine")
 			_glyph(root, q.spell, Vector3(0, 1.95, -0.36), 0.85, DB.SPELLS[q.spell].color)
-			if q.spell != "frost" or true:
-				G.world.add_solid(q.x, q.z - 0.7, 1.0) if not q.has("solid") else null
+			G.world.add_solid(q.x, q.z - 0.7, 1.0) if not q.has("solid") else null
 		"waystone":
 			_mesh(root, "waystone")
 			G.world.add_solid(q.x, q.z, 0.8) if not q.has("solid") else null
@@ -487,10 +538,25 @@ func _node_for(q: Dictionary) -> Node3D:
 		"board":
 			_mesh(root, "board")
 			G.world.add_solid(q.x, q.z, 1.0) if not q.has("solid") else null
-		"keeper":
-			var r := Rig.make("keeper")
+		"skygate":
+			_mesh(root, "skygate")
+			_mesh(root, "skygate_disc").name = "portal"
+		"beacon":
+			var m := _mesh(root, "beacon")
+			m.name = "tower"
+			G.world.add_solid(q.x, q.z, 1.1) if not q.has("solid") else null
+		"nest":
+			if not q.id in P.nests:
+				_mesh(root, "nest").name = "egg"
+		"keeper", "brewer", "tamer", "scribe", "outfitter":
+			var r := Rig.make(q.kind)
 			r.name = "rig"
 			root.add_child(r)
+			if q.kind == "brewer":
+				var pot := _mesh(root, "cauldron")
+				pot.position = Vector3(-1.5, 0, 0.6)
+				if not q.has("solid"):
+					G.world.add_solid(q.x - 1.5, q.z + 0.6, 0.6)
 		"smith":
 			var r := Rig.make("smith")
 			r.name = "rig"
@@ -562,6 +628,10 @@ func glyph_mat(col: Color) -> StandardMaterial3D:
 
 func _scan_pois() -> void:
 	var pp := G.player.position
+	for id in _poi_nodes:
+		var disc = _poi_nodes[id].get_node_or_null("portal")
+		if disc:
+			G.fx.p(Fx.STAR, _poi_nodes[id].position + Vector3(randf_range(-1, 1), randf_range(1.2, 3.2), 0.2), Vector3(0, 0.6, 1.0), 0.8, 0.0, 0.8, Color("c9b0ff"))
 	var cx := clampi(int((pp.x + 384.0) / 32.0), 0, 23)
 	var cz := clampi(int((pp.z + 384.0) / 32.0), 0, 23)
 	for dz in range(-1, 2):
@@ -577,7 +647,7 @@ func _scan_pois() -> void:
 		elif d > 74.0 and _poi_nodes.has(q.id):
 			_poi_nodes[q.id].queue_free()
 			_poi_nodes.erase(q.id)
-		if q.kind == "camp" and d < 34.0 and not rift_on:
+		if q.kind == "camp" and d < 34.0 and not rift_on and trial_b.is_empty():
 			_camp(q)
 		if q.kind == "runes" and d < 11.0 and not q.id in P.runes and _puzzle.get("id", "") != q.id:
 			_start_puzzle(q)
@@ -616,6 +686,22 @@ func _offer(q: Dictionary) -> Dictionary:
 			return {"text": "Read contracts", "f": func(): G.hud.open("contracts")}
 		"keeper":
 			return {"text": "Talk to Orla", "f": func(): G.hud.open("spells")}
+		"brewer":
+			return {"text": "Buy potions", "f": func(): G.hud.open("brewer")}
+		"tamer":
+			return {"text": "See the familiars", "f": func(): G.hud.open("tamer")}
+		"scribe":
+			return {"text": "Ink a spell", "f": func(): G.hud.open("scribe")}
+		"outfitter":
+			return {"text": "Try on outfits", "f": func(): G.hud.open("outfitter")}
+		"skygate":
+			return {"text": "Step through", "f": func(): G.hud.open("worlds")}
+		"nest":
+			if q.id in P.nests: return {}
+			return {"text": "Hatch the egg", "f": func(): _hatch(q)}
+		"beacon":
+			if beacon_key(q) in P.beacons or not trial_b.is_empty() or boss: return {}
+			return {"text": "Light the beacon", "f": func(): _start_beacon(q)}
 		"chest":
 			if q.id in P.chests: return {}
 			return {"text": "Open chest", "f": func(): _open_chest(q)}
@@ -627,6 +713,8 @@ func _offer(q: Dictionary) -> Dictionary:
 			if q.boss in P.bosses and teach != "" and (not P.spells.has(teach) or int(P.spells[teach].stars) < 3):
 				return {"text": "Master Trial: %s" % DB.SPELLS[teach].name, "f": func(): G.hud.trial(teach)}
 			if q.boss in P.bosses: return {}
+			if DB.has_beacons(q.boss) and P.lit_beacons(q.region) < 2:
+				return {"text": "Sealed: %d of 2 beacons lit" % P.lit_beacons(q.region), "f": func(): G.hud.banner("The way is dark", "Light both beacons in %s first" % DB.REGIONS[q.region], Color("ffb43a"))}
 			return {"text": "Wake %s (level %d)" % [DB.BOSSES[q.boss].name, DB.BOSSES[q.boss].lv], "f": func(): start_boss(q.boss, q)}
 		"waystone":
 			return {"text": "Travel", "f": func(): G.hud.open("map")}
@@ -649,7 +737,17 @@ func _open_chest(q: Dictionary) -> void:
 		drop("gold", pos, 4 + lv)
 	for i in 3:
 		drop("essence", pos, 5 + lv)
-	reward_relic(0.45 if P.chests.size() > 1 else 1.0)
+	if P.level >= 6 and randf() < 0.3 or q.get("rich", false):
+		drop("ink", pos, 1)
+	for i in 2:
+		drop("herb", pos, 1)
+	if q.get("rich", false):
+		G.hud.banner("Nobody walks here", "A hidden isle, and all of it yours", Color("ffd34d"))
+		for i in 6:
+			drop("gold", pos, 14 + lv * 3)
+			drop("essence", pos, 14 + lv * 2)
+		drop("ink", pos, 1)
+	reward_relic(1.0 if P.chests.size() <= 1 or q.get("rich", false) else 0.45)
 	P.save_game()
 
 
@@ -660,6 +758,97 @@ func reward_relic(chance: float) -> void:
 	if id != "":
 		P.give_relic(id)
 		G.hud.relic_card(id)
+
+
+# ---------------------------------------------------------------- beacons and nests
+func beacon_key(q: Dictionary) -> String:
+	return "r%d_%s" % [q.region, q.id]
+
+
+func _start_beacon(q: Dictionary) -> void:
+	if not event.is_empty():
+		_event_end(true)
+	trial_b = {"q": q, "wave": 0, "wait": 1.2}
+	action = {}
+	G.hud.banner("Hold the beacon", "Three waves. Stay close to the light", Color("ffb43a"))
+	Sfx.play("roar", -4.0, 1.4)
+
+
+func _update_beacon(dt: float) -> void:
+	for id in _poi_nodes:
+		var t = _poi_nodes[id].get_node_or_null("tower")
+		if t:
+			var lit := P.beacons.any(func(b): return b.ends_with("_" + id))
+			if lit or trial_b.get("q", {}).get("id", "") == id:
+				var k: float = 1.0 if lit else 0.35 + trial_b.wave * 0.15
+				if randf() < 0.7 * G.fx.density:
+					G.fx.p(Fx.GLOW, _poi_nodes[id].position + Vector3(randf_range(-.3, .3), 3.5, randf_range(-.3, .3)), Vector3(0, 3.4 * k, 0), 1.5 * k, 0.1, 0.7, Color("ff9a3d") if randf() < 0.6 else Color("ffe27a"))
+	if trial_b.is_empty():
+		return
+	var q: Dictionary = trial_b.q
+	var c := Vector3(q.x, 0, q.z)
+	if G.dist(G.player.position, c) > 30.0 or not G.player.alive:
+		G.hud.toast("The flame gutters out.", Color("b8c0cc"))
+		for e: Enemy in enemies:
+			if e.group == "beacon":
+				e.group = ""
+		trial_b = {}
+		return
+	if enemies.any(func(e): return e.group == "beacon"):
+		return
+	trial_b.wait -= dt
+	if trial_b.wait > 0.0:
+		return
+	if trial_b.wave >= 3:
+		P.beacons.append(beacon_key(q))
+		trial_b = {}
+		P.stats.events += 1
+		P.progress("event", 1)
+		P.add_xp(60 + P.level * 14)
+		Sfx.play("learn")
+		G.fx.explosion(Vector3(q.x, G.world.ground(q.x, q.z) + 3.4, q.z), Color("ffb43a"), 9.0)
+		G.fx.add_shake(0.6)
+		for i in 8:
+			drop("gold", c + Vector3(0, G.player.position.y, 2), 8 + P.level * 2)
+			drop("essence", c + Vector3(0, G.player.position.y, 2), 6 + P.level)
+		reward_relic(0.5)
+		var n := P.lit_beacons(q.region)
+		G.hud.banner("Beacon lit", "The ruler of %s can be reached" % DB.REGIONS[q.region] if n >= 2 else "One more in %s" % DB.REGIONS[q.region], Color("ffb43a"))
+		P.save_game()
+		return
+	trial_b.wave += 1
+	trial_b.wait = 1.4
+	G.hud.banner("Wave %d of 3" % trial_b.wave, "", Color("ff6b5e"))
+	for i in 2 + trial_b.wave / 2:
+		var a: float = i * TAU / (2 + trial_b.wave / 2) + randf()
+		for e in _pack(c + Vector3(cos(a), 0, sin(a)) * 12.0, q.region, 2 + trial_b.wave / 2, "beacon", 0.0 if trial_b.wave < 3 or i > 0 else 1.0):
+			e.awake = true
+			G.fx.explosion(e.position, Color("ff8a3d"), 1.6)
+	Sfx.play("spawn")
+
+
+func _hatch(q: Dictionary) -> void:
+	if q.id in P.nests:
+		return
+	P.nests.append(q.id)
+	var pos := Vector3(q.x, G.world.ground(q.x, q.z), q.z)
+	var egg = _poi_nodes[q.id].get_node_or_null("egg") if _poi_nodes.has(q.id) else null
+	if egg:
+		egg.queue_free()
+	G.fx.explosion(pos + Vector3(0, 0.6, 0), Color("fff0b0"), 3.0)
+	G.fx.burst(pos + Vector3(0, 0.8, 0), Color("fff6dc"), 20, 7.0, 0.4, 0.8, Fx.SHARD, 12.0, 0.2)
+	var h := P.hatch()
+	G.hud.pet_card(h.id, h.new)
+	P.save_game()
+
+
+# ---------------------------------------------------------------- crossing worlds
+## Everything standing in the old land has to go before the new one loads.
+func leave_world() -> void:
+	reset()
+	for id in _poi_nodes:
+		_poi_nodes[id].queue_free()
+	_poi_nodes.clear()
 
 
 # ---------------------------------------------------------------- camps
@@ -699,7 +888,7 @@ func _group_done(g: String, pos: Vector3) -> void:
 func _start_puzzle(q: Dictionary) -> void:
 	if boss or rift_on:
 		return
-	var known := P.known()
+	var known: Array = P.deck.duplicate()
 	if known.size() < 3:
 		return
 	known.shuffle()
@@ -861,7 +1050,7 @@ func _update_event(dt: float) -> void:
 			G.fx.p(Fx.STREAK, c + Vector3(randf_range(-1, 1), randf_range(-1.6, 1.6), 0) * 0.9, Vector3(0, randf_range(-6, 6), 0), 0.4, 0.0, 0.35, Color("c06bff"), 0.0, 0.0, 1.0, 7.0)
 			if event.tick <= 0.0:
 				event.tick = 6.5
-				for e in _pack(event.pos, region if region < 5 else 4, 2, "tear"):
+				for e in _pack(event.pos, region if region != 5 else 4, 2, "tear"):
 					e.awake = true
 				Sfx.play("spawn")
 		"merchant":
@@ -885,7 +1074,7 @@ func _spot_near(c: Vector3, r: float) -> Vector3:
 func _start_event(force := "") -> void:
 	var kinds := ["starfall", "imp", "race", "ambush", "merchant", "tear"]
 	kinds.erase(P.get_meta("last_event", ""))
-	if P.known().size() < 3 or P.level < 4:
+	if P.deck.size() < 3 or P.level < 4:
 		kinds.erase("tear")
 	if P.gold < 60:
 		kinds.erase("merchant")
@@ -919,7 +1108,7 @@ func _start_event(force := "") -> void:
 				for tr in 10:
 					var nd := d.rotated(Vector3.UP, randf_range(-1.0, 1.0) * (1.0 + tr * 0.2))
 					var c: Vector3 = path[-1] + nd * randf_range(9.0, 13.0)
-					if not G.world.blocked(c.x, c.z) and Vector2(c.x, c.z).length() > 28.0 and Vector2(c.x, c.z).length() < 330.0:
+					if not G.world.blocked(c.x, c.z) and G.world.from_hub(c) > 28.0 and Vector2(c.x, c.z).length() < 330.0:
 						d = nd
 						path.append(Vector3(c.x, G.world.ground(c.x, c.z), c.z))
 						break
@@ -930,7 +1119,7 @@ func _start_event(force := "") -> void:
 			r.position = p
 			event = {"k": k, "t": 95.0, "pos": p, "node": r, "text": "A pedlar is nearby", "col": Color("ffcf5a"), "stock": _stock()}
 		"tear":
-			var kn := P.known()
+			var kn: Array = P.deck.duplicate()
 			kn.shuffle()
 			event = {"k": k, "t": 55.0, "pos": p, "tick": 0.6, "seal": [kn[0], kn[1], kn[2 % kn.size()], kn[3 % kn.size()]], "text": "A tear in the world. Draw it shut", "col": Color("c06bff"), "ambient": false}
 	G.hud.banner(event.text, "", event.col)
@@ -991,6 +1180,7 @@ func _stock() -> Array:
 	if r1 != "":
 		out.append({"k": "relic", "id": r1, "cost": 160 + P.level * 14})
 	out.append({"k": "essence", "n": 40 + P.level * 6, "cost": 60 + P.level * 7})
+	out.append({"k": "ink", "id": DB.INKS.keys().pick_random(), "cost": 120 + P.level * 12})
 	out.append({"k": "heal", "cost": 25 + P.level * 2})
 	out.append({"k": "boon", "cost": 220 + P.level * 22})
 	return out
@@ -1031,6 +1221,7 @@ func _boss_down(b: Boss) -> void:
 	b.queue_free()
 	boss = null
 	G.world.storm = 0.4 if rift_on else 0.0
+	G.player.hush.clear()
 	for h: Hazard in hazards:
 		G.fx.tele_free(h.mark)
 	hazards.clear()
@@ -1049,6 +1240,7 @@ func _boss_down(b: Boss) -> void:
 	if first:
 		P.bosses.append(id)
 		P.give_relic(b.def.relic)
+		P.give_ink(DB.INKS.keys().pick_random())
 		Sfx.play("learn")
 		G.hud.boss_won(id)
 	P.save_game()
@@ -1056,12 +1248,14 @@ func _boss_down(b: Boss) -> void:
 
 # ---------------------------------------------------------------- the Rift
 func enter_final() -> void:
+	G.main.cross(0)
 	var a := G.world.poi("arena")
 	G.main.warp(Vector3(a.x, 0, a.z + 22.0))
 	G.spells.later(1.2, func(): start_boss("unspoken", a))
 
 
 func enter_rift() -> void:
+	G.main.cross(0)
 	reset()
 	rift_on = true
 	floor_n = 0
@@ -1090,7 +1284,7 @@ func next_floor(mut: String) -> void:
 	if mut == "giants":
 		n = 2 + floor_n / 4
 	n = mini(n, 14)
-	var all := DB.ENEMIES.keys().filter(func(k): return k != "imp")
+	var all := DB.ENEMIES.keys().filter(func(k): return k != "imp" and DB.REGION_LEVEL[DB.ENEMIES[k].region] <= maxi(P.level, 20) + 4)
 	all.shuffle()
 	all = all.slice(0, 3)
 	for i in n:
@@ -1120,12 +1314,12 @@ func _update_rift(dt: float) -> void:
 		var q := c + rel.normalized() * 31.0
 		G.player.position = Vector3(q.x, G.player.position.y, q.z)
 	floor_wait -= dt
-	if has_mut("starrain") and not floor_clear:
+	if (has_mut("starrain") or has_mut("minefield")) and not floor_clear:
 		_mut_rain -= dt
 		if _mut_rain <= 0.0:
 			_mut_rain = 0.7
 			var t := randf() * TAU
-			hazard("circle", G.player.position + Vector3(cos(t), 0, sin(t)) * randf() * 7.0, Vector3.ZERO, Vector2(2.4, 0), 1.2, 10.0 + P.level, null, {"meteor": true})
+			hazard("circle", G.player.position + Vector3(cos(t), 0, sin(t)) * randf() * 7.0, Vector3.ZERO, Vector2(2.4, 0), 1.2, 10.0 + P.level * 1.3, null, {"meteor": has_mut("starrain")})
 	if floor_clear:
 		if floor_wait <= 0.0 and floor_wait > -90.0 and G.player.alive:
 			floor_wait = -100.0

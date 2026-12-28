@@ -45,7 +45,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	G.fx = Fx.new()
 	add_child(G.fx)
-	G.spells = Spells.new()
+	G.spells = Grimoire.new()
 	add_child(G.spells)
 	G.director = Director.new()
 	add_child(G.director)
@@ -66,7 +66,7 @@ func _ready() -> void:
 func _warm_up() -> void:
 	G.world.update(G.player.position, 0.016)
 	var all := []
-	for m in ["wizard", "slime", "boar", "spore", "keeper", "smith", "bramblemaw", "chest"]:
+	for m in ["wizard_apprentice", "guardian", "slime", "boar", "spore", "keeper", "smith", "bramblemaw", "chest"]:
 		var r := Rig.make(m)
 		add_child(r)
 		r.position = G.player.position + Vector3(all.size() * 2.0 - 4.0, 0, -4)
@@ -117,22 +117,67 @@ func start(fresh: bool) -> void:
 
 
 func respawn() -> void:
+	var home := P.home
+	cross(P.world)
+	P.home = home
+	G.player.rig.dress(P.outfit)
 	G.player.alive = true
 	G.player.rig.rotation = Vector3.ZERO
+	G.player.surge = 0.0
+	G.player.surge_t = 0.0
+	G.player.reborn_t = 0.0
 	G.player.chain = 0
 	G.player.beat_t = -1.0
 	G.player.inv = 1.5
-	G.player.refill()
 	G.player.position = Vector3(P.home.x, 0, P.home.z)
 	G.player.position.y = G.world.ground(P.home.x, P.home.z)
+	G.player.refill()
 	_snap_cam()
 	state = "play"
 	G.hud.show_play()
 
 
+## Loads another world. Does nothing if you are already there.
+func cross(w: int) -> void:
+	if G.world.wid == w:
+		return
+	G.director.leave_world()
+	G.spells.clear()
+	P.stow_map()
+	P.world = w
+	P.fetch_map()
+	G.world.load_world(w)
+	G.fx.new_ground()
+	G.hud.new_map()
+	P.home = G.world.hub + Vector3(0, 0, 9 if w == 0 else 4)
+
+
+## The title always shows the home village, wherever the wizard last slept.
+func show_home() -> void:
+	var w := P.world
+	var home := P.home
+	cross(0)
+	P.world = w
+	P.home = home
+	P.fetch_map()
+	G.player.position = Vector3(0, G.world.ground(0, 9), 9)
+	G.player.vel = Vector3.ZERO
+	G.player.rig.dress(P.outfit)
+	G.player.ground_me()
+
+
+## Steps through a gate and arrives at that world's landing.
+func travel(w: int) -> void:
+	cross(w)
+	warp(P.home)
+	G.hud.banner(DB.WORLDS[w].name, DB.WORLDS[w].desc, DB.WORLDS[w].col)
+	P.save_game()
+
+
 func warp(to: Vector3) -> void:
 	G.player.position = Vector3(to.x, G.world.ground(to.x, to.z), to.z)
 	G.player.vel = Vector3.ZERO
+	G.player.ground_me()
 	G.player.inv = 1.0
 	G.director.region = -1
 	_snap_cam()
@@ -172,7 +217,7 @@ func stroke_end() -> void:
 	stroke = PackedVector2Array()
 	if state != "play" or not G.player.alive:
 		return
-	var r := Recognizer.read(pts, P.known())
+	var r := Recognizer.read(pts, P.deck)
 	if r.is_empty():
 		if Recognizer.path_len(pts) > 60.0:
 			Sfx.play("fizzle")
@@ -193,7 +238,7 @@ func cast_sigil(r: Dictionary, pts := PackedVector2Array()) -> void:
 			G.hud.sigil(r, pts, "Seal")
 			return
 		Sfx.play("fizzle", -4.0)
-		G.hud.stroke_failed(pts, "Not ready" if why == "cd" else "Not enough mana", id)
+		G.hud.stroke_failed(pts, {"cd": "Not ready", "hush": "Silenced"}.get(why, "Not enough mana"), id)
 		return
 	P.stats.casts += 1
 	var grade := Recognizer.grade(r.q)
@@ -201,7 +246,7 @@ func cast_sigil(r: Dictionary, pts := PackedVector2Array()) -> void:
 		P.stats.perfects += 1
 		P.progress("perfect", 1)
 	var pl := G.player
-	var res := stroke_beat and pl.beat_t >= 0.0
+	var res := stroke_beat and pl.beat_t >= 0.0 or pl.surge_t > 0.0
 	stroke_beat = false
 	if res:
 		pl.add_chain()
@@ -245,7 +290,7 @@ func _process(real: float) -> void:
 			G.hud.open("level")
 	elif state == "title":
 		G.now += dt
-		G.player.rig.animate("biped", dt, 0.0)
+		G.player.rig.update(dt, 0.0)
 		G.player.rig.rotation.y = 0.5
 	RenderingServer.global_shader_parameter_set("fx_time", G.now)
 	_camera(real)
@@ -273,8 +318,8 @@ func _camera(dt: float) -> void:
 		want = 1.22
 	elif G.director.rift_on:
 		want = 1.12
-	elif pl.riding:
-		want = 1.12
+	elif pl.riding or pl.fly_t > 0.0:
+		want = 1.16
 	_cam_pos = _cam_pos.lerp(focus, 1.0 - exp(-dt * 7.0))
 	_zoom = lerpf(_zoom, want, 1.0 - exp(-dt * 2.0))
 	var off := Vector3(0, 12.6, 11.3) * _zoom

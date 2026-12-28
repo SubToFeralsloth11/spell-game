@@ -1,9 +1,11 @@
 class_name Rig
 extends Node3D
 ## A model made of limb groups, animated in code. One shared shader, one material per actor.
+## Poses move the inner `pose` node, so whoever owns the rig is free to place, turn and scale it.
 
 static var shader: Shader
 
+var pose := Node3D.new()
 var parts := {}
 var rest := {}
 var mat: ShaderMaterial
@@ -16,23 +18,45 @@ var _fade := 0.0
 var _last_flash := -1.0
 
 
+## Limbs that hang from another limb instead of the body.
+const PARENT := {"fore_l": "arm_l", "fore_r": "arm_r", "shin_l": "leg_l", "shin_r": "leg_r", "hat": "head", "cape2": "cape"}
+
+
 static func make(model: String, shadows := true) -> Rig:
 	var r := Rig.new()
+	r.build(model, shadows)
+	return r
+
+
+## Fills this rig with a model, replacing whatever it wore before.
+func build(model: String, shadows := true) -> void:
 	if shader == null:
 		shader = load("res://shaders/actor.gdshader")
-	r.mat = ShaderMaterial.new()
-	r.mat.shader = shader
-	for g in ModelLib.groups(model):
+	if mat == null:
+		mat = ShaderMaterial.new()
+		mat.shader = shader
+		add_child(pose)
+		phase = randf() * TAU
+	for c in pose.get_children():
+		c.free()
+	parts.clear()
+	rest.clear()
+	var groups := ModelLib.groups(model)
+	for g in groups:
 		var m := MeshInstance3D.new()
 		m.mesh = g.mesh
-		m.material_override = r.mat
-		m.position = g.pivot
+		m.material_override = mat
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		r.add_child(m)
-		r.parts[g.name] = m
-		r.rest[g.name] = g.pivot
-	r.phase = randf() * TAU
-	return r
+		parts[g.name] = m
+		rest[g.name] = g.pivot
+	for id in parts:
+		var up: String = PARENT.get(id, "")
+		if parts.has(up):
+			parts[up].add_child(parts[id])
+			parts[id].position = rest[id] - rest[up]
+		else:
+			pose.add_child(parts[id])
+			parts[id].position = rest[id]
 
 
 func hit_flash(color := Color.WHITE, amount := 1.0) -> void:
@@ -48,10 +72,6 @@ func set_fade(f: float) -> void:
 	if absf(f - _fade) > 0.02:
 		_fade = f
 		mat.set_shader_parameter("fade", f)
-
-
-func _p(id: String) -> Node3D:
-	return parts.get(id)
 
 
 func animate(kind: String, dt: float, spd: float) -> void:
@@ -70,8 +90,8 @@ func animate(kind: String, dt: float, spd: float) -> void:
 			var hover := 0.0
 			if kind == "float":
 				hover = 0.18 + sin(phase * 0.9) * 0.12
-			position.y = hover + absf(s) * 0.09 * mv
-			rotation.x = mv * 0.12 + swing * 0.25 - windup * 0.22
+			pose.position.y = hover + absf(s) * 0.09 * mv
+			pose.rotation.x = mv * 0.12 + swing * 0.25 - windup * 0.22
 			for sd in [["leg_l", 1.0], ["leg_r", -1.0]]:
 				if parts.has(sd[0]):
 					parts[sd[0]].rotation.x = s * sd[1] * 0.85 * mv
@@ -80,7 +100,7 @@ func animate(kind: String, dt: float, spd: float) -> void:
 					parts[sd[0]].rotation.x = s * sd[1] * 0.5 * mv - windup * 2.4 - swing * 1.5 - (cast * 2.0 if sd[0] == "arm_r" else cast * 0.7) + (0.08 * sin(phase * 0.5) if mv < 0.1 else 0.0)
 					parts[sd[0]].rotation.z = sd[1] * (0.08 + cast * 0.25)
 			if parts.has("head"):
-				parts["head"].rotation.x = -rotation.x * 0.6 + sin(phase * 0.5) * 0.03
+				parts["head"].rotation.x = -pose.rotation.x * 0.6 + sin(phase * 0.5) * 0.03
 				parts["head"].rotation.z = s * 0.04 * mv
 			if parts.has("tail"):
 				parts["tail"].rotation.y += dt * 9.0
@@ -88,29 +108,38 @@ func animate(kind: String, dt: float, spd: float) -> void:
 			if parts.has("cape"):
 				parts["cape"].rotation.x = mv * 0.75 + sin(phase * 1.3) * 0.08
 		"quad", "worm":
-			position.y = absf(s) * 0.12 * mv
-			rotation.x = s * 0.06 * mv - windup * 0.16 + swing * 0.2
+			pose.position.y = absf(s) * 0.12 * mv
+			pose.rotation.x = s * 0.06 * mv - windup * 0.16 + swing * 0.2
 			for sd in [["leg_l", 1.0], ["leg_r", -1.0], ["leg_bl", -1.0], ["leg_br", 1.0]]:
 				if parts.has(sd[0]):
 					parts[sd[0]].rotation.x = sin(phase * 1.2) * sd[1] * 0.9 * mv
 			if parts.has("head"):
 				parts["head"].rotation.x = windup * -0.5 + swing * 0.7 + sin(phase * 0.5) * 0.06
+			for sd in ["arm_l", "arm_r"]:
+				if parts.has(sd):
+					parts[sd].rotation.x = -windup * 1.3 + swing * 1.5 + sin(phase * 0.6) * 0.06
 			if parts.has("jaw"):
 				parts["jaw"].rotation.x = 0.12 + windup * 0.55 + swing * 0.3 + sin(phase * 0.7) * 0.06
 			if parts.has("tail"):
 				parts["tail"].rotation.y = sin(phase * 1.4) * 0.35
 		"hop":
 			var sq := sin(phase * 1.2) * 0.05 - windup * 0.28 + swing * 0.2
-			scale = Vector3(1.0 - sq * 0.7, 1.0 + sq, 1.0 - sq * 0.7)
+			pose.scale = Vector3(1.0 - sq * 0.7, 1.0 + sq, 1.0 - sq * 0.7)
 			if parts.has("head"):
 				parts["head"].rotation.z = sin(phase * 0.8) * 0.08
 				parts["head"].rotation.x = -windup * 0.5 + swing * 0.8
 		"fly":
-			position.y = 0.4 + sin(phase * 0.8) * 0.3
+			pose.position.y = 0.4 + sin(phase * 0.8) * 0.3
 			var f := sin(phase * 2.6)
 			parts["arm_l"].rotation.z = -f * 0.8
 			parts["arm_r"].rotation.z = f * 0.8
-			rotation.x = mv * 0.25 - windup * 0.4
+			pose.rotation.x = mv * 0.25 - windup * 0.4 + swing * 0.3
+			if parts.has("tail"):
+				parts["tail"].rotation.x = sin(phase * 1.3) * 0.2 + mv * 0.15
+			if parts.has("head"):
+				parts["head"].rotation.x = -windup * 0.4 + swing * 0.7
+			if parts.has("jaw"):
+				parts["jaw"].rotation.x = 0.1 + windup * 0.5
 	if parts.has("ring"):
 		parts["ring"].rotation.y += dt * (1.6 + windup * 9.0)
 	if parts.has("ring2"):

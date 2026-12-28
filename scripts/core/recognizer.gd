@@ -2,7 +2,8 @@ class_name Recognizer
 ## Reads a finger stroke and says which sigil it is and how cleanly it was drawn.
 
 const N := 32
-const CLOSED := ["gale", "mend", "ward", "meteor", "time", "star", "guardian", "nova"]
+const CLOSED := ["gale", "mend", "ward", "meteor", "time", "star", "guardian", "nova", "worldtree", "thunderbird"]
+const FANCY := ["nova", "worldtree", "thunderbird", "blacksun"]   # many turns, so read them more kindly
 static var _shapes := {}
 static var _templates := {}
 
@@ -69,6 +70,58 @@ static func _build() -> void:
 		var a := -PI / 2 + i * TAU * 3.0 / 7.0
 		w.append(Vector2(cos(a), sin(a)))
 	_shapes["nova"] = w
+	_shapes["blink"] = PackedVector2Array([Vector2(-0.75, -0.95), Vector2(0.8, 0), Vector2(-0.75, 0.95)])
+	_shapes["recall"] = PackedVector2Array([Vector2(0.75, -0.95), Vector2(-0.8, 0), Vector2(0.75, 0.95)])
+	_shapes["leap"] = PackedVector2Array([Vector2(-1, 1), Vector2(-1, 0.33), Vector2(-0.33, 0.33), Vector2(-0.33, -0.33), Vector2(0.33, -0.33), Vector2(0.33, -1), Vector2(1, -1)])
+	_shapes["grapple"] = PackedVector2Array([Vector2(-0.85, -0.95), Vector2(-0.85, 0.9), Vector2(0.9, 0.9)])
+	_shapes["prism"] = PackedVector2Array([Vector2(-0.9, -0.9), Vector2(0.85, -0.9), Vector2(0.85, 0.95)])
+	_shapes["haste"] = PackedVector2Array([Vector2(-0.85, 0.95), Vector2(-0.85, -0.95), Vector2(0.85, 0.95), Vector2(0.85, -0.95)])
+	_shapes["phoenix"] = PackedVector2Array([Vector2(-1, 0.9), Vector2(-0.5, -0.9), Vector2(0, 0.45), Vector2(0.5, -0.9), Vector2(1, 0.9)])
+	_shapes["quake"] = PackedVector2Array([Vector2(-1, 0.9), Vector2(-0.67, -0.9), Vector2(-0.33, 0.9), Vector2(0, -0.9), Vector2(0.33, 0.9), Vector2(0.67, -0.9), Vector2(1, 0.9)])
+	var loop := PackedVector2Array()
+	for i in 49:
+		var t := lerpf(-PI, PI, i / 48.0)
+		loop.append(Vector2(t * 0.31 - 0.72 * sin(t), -cos(t) * 0.95))
+	_shapes["flight"] = loop
+	var coil := PackedVector2Array()
+	for i in 97:
+		var t := lerpf(-PI * 3.0, PI * 3.0, i / 96.0)
+		coil.append(Vector2((t * 0.10 - 0.3 * sin(t)) / 0.95, -cos(t) * 0.7))
+	_shapes["blacksun"] = coil
+	var three := PackedVector2Array()
+	for i in 41:
+		var t := i / 40.0
+		if t < 0.5:
+			var a := lerpf(-PI * 0.86, PI * 0.5, t * 2.0)
+			three.append(Vector2(-0.12 + cos(a) * 0.72, -0.48 + sin(a) * 0.47))
+		else:
+			var a := lerpf(-PI * 0.5, PI * 0.86, (t - 0.5) * 2.0)
+			three.append(Vector2(-0.12 + cos(a) * 0.72, 0.48 + sin(a) * 0.47))
+	_shapes["blades"] = three
+	var omega := PackedVector2Array([Vector2(-1, 0.9), Vector2(-0.42, 0.9)])
+	for i in 33:
+		var a := lerpf(PI * 0.68, PI * 2.32, i / 32.0)
+		omega.append(Vector2(cos(a) * 0.85, -0.12 + sin(a) * 0.8))
+	omega.append_array([Vector2(0.42, 0.9), Vector2(1, 0.9)])
+	_shapes["mirror"] = omega
+	var wave := PackedVector2Array()
+	for i in 41:
+		var t := i / 40.0
+		wave.append(Vector2(t * 2.0 - 1.0, -sin(t * TAU) * 0.55))
+	_shapes["venom"] = wave
+	var nine := PackedVector2Array()
+	for i in 33:
+		var a := -i / 32.0 * TAU
+		nine.append(Vector2(cos(a) * 0.62, -0.4 + sin(a) * 0.55))
+	nine.append(Vector2(0.55, 1))
+	_shapes["mines"] = nine
+	for g in [["worldtree", 2.0, TAU], ["thunderbird", 3.0, PI]]:
+		var rose := PackedVector2Array()
+		for i in 97:
+			var t: float = i / 96.0 * g[2] + (PI / 4 if g[1] == 2.0 else PI / 6)
+			var rr := cos(g[1] * t) if g[1] == 2.0 else sin(g[1] * (t - PI / 6) + PI / 2)
+			rose.append(Vector2(cos(t), sin(t)) * rr)
+		_shapes[g[0]] = rose
 	for id in _shapes:
 		if id == "ember":
 			continue
@@ -217,7 +270,7 @@ static func read(stroke: PackedVector2Array, known: Array) -> Dictionary:
 			var r := _best(pts, id)
 			best = r.d
 			tpl = r.t
-	if id == "" or best > (0.56 if id == "nova" else 0.47):
+	if id == "" or best > (0.56 if id in FANCY else 0.47):
 		return {}
 	return {"id": id, "q": quality_of(best), "dir": chord.normalized(), "ideal": _place(rs, tpl), "from": rs}
 

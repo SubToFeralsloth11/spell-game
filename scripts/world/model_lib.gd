@@ -1,11 +1,24 @@
 class_name ModelLib
-## Loads data/models.bin (built by tools/models.py): every model as limb groups with pivots.
+## Loads the baked models (built by tools/models*.py): every model as limb groups with pivots.
+
+const FILES := ["models", "models_foes", "models_more", "models_hero"]
 
 static var _models := {}
 
 
 static func load_all() -> void:
-	var b := FileAccess.get_file_as_bytes("res://data/models.bin")
+	for f in FILES:
+		_load(f)
+
+
+## Bakes are gzipped behind their raw size, which keeps the web download small.
+static func unpack(path: String) -> PackedByteArray:
+	var z := FileAccess.get_file_as_bytes(path)
+	return z.slice(4).decompress(z.decode_u32(0), FileAccess.COMPRESSION_GZIP)
+
+
+static func _load(file: String) -> void:
+	var b := unpack("res://data/%s.bin" % file)
 	var o := 4
 	for m in b.decode_u32(0):
 		var nl := b.decode_u32(o)

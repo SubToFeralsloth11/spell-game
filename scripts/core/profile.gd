@@ -28,13 +28,28 @@ var reactions: Array = []
 var contracts: Array = []
 var contracts_done := 0
 var pending_levels := 0
-var stats := {"kills": 0, "perfects": 0, "parries": 0, "deaths": 0, "events": 0, "time": 0.0, "best_chain": 0, "rift_best": 0, "casts": 0}
+var stats := {"kills": 0, "perfects": 0, "parries": 0, "deaths": 0, "events": 0, "time": 0.0, "best_chain": 0, "rift_best": 0, "casts": 0, "dodges": 0, "breaks": 0, "surges": 0}
 var tutorial := 0
 var home := Vector3(0, 0, 9)
 var explored := PackedByteArray()
 var started := false
 var finished := false
 var smith_hint := false
+var world := 0                 # which land the wizard is standing in
+var deck: Array = ["ember"]    # sigils readied for casting, in hand order
+var beacons: Array = []
+var duets: Array = []
+var pets := {}                 # familiar id -> level
+var pet := ""
+var nests: Array = []
+var inks := {}                 # bottles owned
+var inked := {}                # spell -> ink
+var potions := {}
+var belt := ""
+var herbs := 0
+var outfits: Array = ["apprentice"]
+var outfit := "apprentice"
+var maps := {}                 # explored cells of the other worlds
 
 
 func _ready() -> void:
@@ -68,7 +83,7 @@ func reset() -> void:
 	contracts = []
 	contracts_done = 0
 	pending_levels = 0
-	stats = {"kills": 0, "perfects": 0, "parries": 0, "deaths": 0, "events": 0, "time": 0.0, "best_chain": 0, "rift_best": 0, "casts": 0}
+	stats = {"kills": 0, "perfects": 0, "parries": 0, "deaths": 0, "events": 0, "time": 0.0, "best_chain": 0, "rift_best": 0, "casts": 0, "dodges": 0, "breaks": 0, "surges": 0}
 	tutorial = 0
 	home = Vector3(0, 0, 9)
 	explored = PackedByteArray()
@@ -76,14 +91,31 @@ func reset() -> void:
 	started = false
 	finished = false
 	smith_hint = false
+	world = 0
+	deck = ["ember"]
+	beacons = []
+	duets = []
+	pets = {}
+	pet = ""
+	nests = []
+	inks = {}
+	inked = {}
+	potions = {}
+	belt = ""
+	herbs = 0
+	outfits = ["apprentice"]
+	outfit = "apprentice"
+	maps = {}
 
 
 const FIELDS := ["settings", "level", "xp", "gold", "essence", "spells", "boons", "staves", "staff", "gear", "relics", "equipped", "bosses", "chests", "runes", "waystones",
-	"camps", "reactions", "contracts", "contracts_done", "pending_levels", "stats", "tutorial", "started", "finished", "smith_hint"]
+	"camps", "reactions", "contracts", "contracts_done", "pending_levels", "stats", "tutorial", "started", "finished", "smith_hint",
+	"world", "beacons", "duets", "pets", "pet", "nests", "inks", "inked", "potions", "belt", "herbs", "outfits", "outfit"]
 
 
 func to_dict() -> Dictionary:
-	var d := {"v": 1, "home": [home.x, home.z], "explored": Marshalls.raw_to_base64(explored)}
+	stow_map()
+	var d := {"v": 2, "home": [home.x, home.z], "explored": maps["0"], "deck": deck, "maps": maps}
 	for f in FIELDS:
 		d[f] = get(f)
 	return d
@@ -113,12 +145,37 @@ func from_dict(d: Dictionary) -> void:
 	for k in stats:
 		if k != "time":
 			stats[k] = int(stats[k])
+	for dict in [pets, inks, potions]:
+		for id in dict:
+			dict[id] = int(dict[id])
+	deck = []
+	for id in d.get("deck", spells.keys()):
+		if spells.has(id):
+			ready_spell(id)
 	if d.has("home"):
 		home = Vector3(d.home[0], 0, d.home[1])
+	maps = d.get("maps", {})
 	if d.has("explored"):
-		var e := Marshalls.base64_to_raw(d.explored)
-		if e.size() == 24 * 24:
-			explored = e
+		maps["0"] = d.explored
+	fetch_map()
+
+
+## Which cells have been seen is kept per world, packed as text.
+func stow_map() -> void:
+	maps[str(world)] = Marshalls.raw_to_base64(explored)
+	if not maps.has("0"):
+		var blank := PackedByteArray()
+		blank.resize(24 * 24)
+		maps["0"] = Marshalls.raw_to_base64(blank)
+
+
+func fetch_map() -> void:
+	explored = PackedByteArray()
+	if maps.has(str(world)):
+		explored = Marshalls.base64_to_raw(maps[str(world)])
+	if explored.size() != 24 * 24:
+		explored = PackedByteArray()
+		explored.resize(24 * 24)
 
 
 ## The whole save as text a player can paste on another device. Settings stay with the device.
@@ -180,35 +237,35 @@ func has_relic(id: String) -> bool:
 
 
 func relic_slots() -> int:
-	return mini(3 + bosses.size() / 2, 6)
+	return mini(3 + bosses.size() / 2, 9)
 
 
 func max_hp() -> float:
-	return 100.0 + (level - 1) * 7.0 + boon("hp") * 22.0 + (30.0 if has_relic("mirecrown") else 0.0) + gear.robe * 14.0 + (40.0 if staff == "heartwood" else 0.0)
+	return 100.0 + (level - 1) * 7.0 + boon("hp") * 22.0 + (30.0 if has_relic("mirecrown") else 0.0) + gear.robe * 14.0 + (40.0 if staff == "heartwood" else 0.0) + (80.0 if has_relic("obsidian_scale") else 0.0) + perk("hp")
 
 
 func max_mana() -> float:
-	return 100.0 + boon("mana") * 15.0 + (30.0 if has_relic("inkpot") else 0.0) + gear.hat * 6.0
+	return 100.0 + boon("mana") * 15.0 + (30.0 if has_relic("inkpot") else 0.0) + gear.hat * 6.0 + perk("mana")
 
 
 func mana_regen() -> float:
-	return 9.0 * (1.0 + boon("mana") * 0.1 + gear.hat * 0.04)
+	return 9.0 * (1.0 + boon("mana") * 0.1 + gear.hat * 0.04) * (1.25 if has_relic("clockheart") else 1.0)
 
 
 func power() -> float:
-	return (1.0 + (level - 1) * 0.085) * (1.0 + boon("power") * 0.1) * (1.3 if has_relic("hollowcrown") else 1.0) * (1.0 + (staff_lv() - 1) * 0.07) * (1.35 if staff == "voidthorn" else 1.0)
+	return (1.0 + (level - 1) * 0.085) * (1.0 + boon("power") * 0.1) * (1.3 if has_relic("hollowcrown") else 1.0) * (1.0 + (staff_lv() - 1) * 0.07) * (1.35 if staff == "voidthorn" else (1.25 if staff == "quillstaff" else 1.0)) * (1.35 if has_relic("final_page") else 1.0) * (1.0 + perk("power"))
 
 
 func speed() -> float:
-	return 7.4 * (1.0 + boon("swift") * 0.07) * (1.12 if has_relic("feather") else 1.0) * (1.0 + gear.boots * 0.015)
+	return 7.4 * (1.0 + boon("swift") * 0.07) * (1.12 if has_relic("feather") else 1.0) * (1.0 + gear.boots * 0.015) * (1.1 if staff == "windreed" else 1.0) * (1.0 + perk("speed"))
 
 
 func crit() -> float:
-	return 0.05 + boon("crit") * 0.07 + (0.12 if has_relic("lens") else 0.0)
+	return 0.05 + boon("crit") * 0.07 + (0.12 if has_relic("lens") else 0.0) + (0.08 if has_relic("glass_slipper") else 0.0) + perk("crit")
 
 
 func cd_mult() -> float:
-	return pow(0.92, boon("haste")) * (0.85 if has_relic("hourglass") else 1.0)
+	return pow(0.92, boon("haste")) * (0.85 if has_relic("hourglass") else 1.0) * (0.88 if has_relic("clockheart") else 1.0)
 
 
 func max_chain() -> int:
@@ -216,7 +273,7 @@ func max_chain() -> int:
 
 
 func dash_charges() -> int:
-	return 1 + boon("dash")
+	return 1 + boon("dash") + (1 if has_relic("stormplume") else 0)
 
 
 func staff_lv() -> int:
@@ -224,12 +281,79 @@ func staff_lv() -> int:
 
 
 func dash_time() -> float:
-	return 1.9 * (1.0 - gear.boots * 0.035)
+	return 1.9 * maxf(1.0 - gear.boots * 0.035, 0.45)
 
 
 func spell_lv(id: String) -> int:
-	return int(spells[id].lv) if spells.has(id) else 0
+	return int(spells[id].lv) + (1 if has_relic("library_card") else 0) if spells.has(id) else 0
 
+
+## Beating the island's last boss lifts what spells, staves and clothes can grow to.
+func spell_cap() -> int:
+	return 10 if "unspoken" in bosses else 5
+
+
+func staff_cap() -> int:
+	return 21 if "unspoken" in bosses else 11
+
+
+func gear_cap() -> int:
+	return 20 if "unspoken" in bosses else 12
+
+
+func perk(id: String) -> float:
+	return DB.OUTFITS[outfit].perk.get(id, 0.0)
+
+
+## Damage the player shrugs off, before anything hits their health.
+func armour() -> float:
+	return (1.0 - minf(gear.robe * 0.02, 0.4)) * (1.0 - boon("bark") * 0.04) * (0.88 if has_relic("ironbark") else 1.0) * (0.9 if has_relic("obsidian_scale") else 1.0)
+
+
+func pet_lv() -> int:
+	return int(pets.get(pet, 0))
+
+
+func world_open(w: int) -> bool:
+	return DB.WORLDS[w].need == "" or DB.WORLDS[w].need in bosses
+
+
+## Puts a spell in hand if there is room. The hand keeps the book's order.
+func ready_spell(id: String) -> bool:
+	if id in deck or deck.size() >= DB.DECK:
+		return id in deck
+	deck.append(id)
+	deck.sort_custom(func(a, b): return DB.SPELL_ORDER.find(a) < DB.SPELL_ORDER.find(b))
+	return true
+
+
+func rest_spell(id: String) -> void:
+	if id != "ember":
+		deck.erase(id)
+
+
+func give_ink(id: String) -> void:
+	inks[id] = int(inks.get(id, 0)) + 1
+
+
+func give_potion(id: String, n := 1) -> void:
+	potions[id] = mini(int(potions.get(id, 0)) + n, DB.POTION_MAX)
+	if belt == "" or int(potions.get(belt, 0)) <= 0:
+		belt = id
+
+
+## Hatches a familiar. New ones first; once they are all home, one you have grows stronger.
+func hatch() -> Dictionary:
+	var fresh := DB.PETS.keys().filter(func(k): return not pets.has(k) and (k != "fam_dragon" or pets.size() >= 4))
+	var id: String = fresh.pick_random() if fresh.size() > 0 else pets.keys().pick_random()
+	pets[id] = int(pets.get(id, 0)) + 1
+	if pet == "":
+		pet = id
+	return {"id": id, "new": fresh.size() > 0}
+
+
+func lit_beacons(region: int) -> int:
+	return beacons.filter(func(b): return b.begins_with("r%d_" % region)).size()
 
 func known() -> Array:
 	var out := []
@@ -242,7 +366,7 @@ func known() -> Array:
 # ---------------------------------------------------------------- gains
 func add_xp(n: int) -> void:
 	xp += n
-	while xp >= DB.xp_for(level) and level < 60:
+	while xp >= DB.xp_for(level) and level < 100:
 		xp -= DB.xp_for(level)
 		level += 1
 		pending_levels += 1
@@ -250,7 +374,7 @@ func add_xp(n: int) -> void:
 
 
 func add_gold(n: int) -> int:
-	n = int(ceil(n * (1.0 + boon("greed") * 0.2) * (1.15 if has_relic("magnet") else 1.0)))
+	n = int(ceil(n * (1.0 + boon("greed") * 0.2) * (1.15 if has_relic("magnet") else 1.0) * (1.15 if pet == "fam_crow" else 1.0)))
 	gold += n
 	return n
 
@@ -266,6 +390,7 @@ func learn(id: String, stars: int) -> void:
 		spells[id].stars = maxi(int(spells[id].stars), stars)
 	else:
 		spells[id] = {"lv": 1, "stars": stars}
+		ready_spell(id)
 	save_game()
 
 
@@ -351,13 +476,13 @@ func _new_contract() -> Dictionary:
 			c.arg = opts.pick_random()
 			c.text = d.t % [n, DB.ENEMIES[c.arg].name]
 		"kill_spell":
-			var opts := known().filter(func(s): return not s in ["mend", "ward", "time", "guardian"])
+			var opts := deck.filter(func(s): return not s in ["mend", "ward", "time", "guardian", "haste", "recall", "mirror"])
 			c.arg = opts.pick_random()
 			c.text = d.t % [n, DB.SPELLS[c.arg].name]
 		_:
 			c.text = d.t % n
-	c.gold = int((25 + level * 6) * (0.8 + hard * 0.7))
-	c.essence = int((12 + level * 2) * (0.8 + hard * 0.7))
+	c.gold = int((25 + level * 6 + maxi(level - 25, 0) * 9) * (0.8 + hard * 0.7))
+	c.essence = int((12 + level * 2 + maxi(level - 25, 0) * 4) * (0.8 + hard * 0.7))
 	return c
 
 
@@ -381,31 +506,42 @@ func break_streak() -> void:
 			c.p = 0
 
 
-## The one line that always tells the player what to do next.
+## The one line that always tells the player what to do next, and which world it is in.
 func objective() -> Dictionary:
 	if not spells.has("frost"):
-		return {"text": "Learn Frost Fan at the village shrine", "kind": "shrine", "key": "frost"}
-	for s in ["gale", "stone"]:
+		return {"text": "Learn Frost Fan at the village shrine", "kind": "shrine", "key": "frost", "w": 0}
+	for s in ["gale", "stone", "blink"]:
 		if not spells.has(s):
-			return {"text": "Learn %s at its shrine" % DB.SPELLS[s].name, "kind": "shrine", "key": s}
-	if not "bramblemaw" in bosses:
-		return {"text": "Defeat Bramblemaw (level 5)", "kind": "boss", "key": "bramblemaw"}
-	for b in ["mother_mire", "rimewyrm", "colossus", "hollow_king"]:
-		if not b in bosses:
-			var reg: int = DB.BOSSES[b].region
-			for s in DB.SPELL_ORDER:
-				if DB.TRIALS.has(s) and not spells.has(s) and _spell_region(s) == reg:
-					return {"text": "Learn %s in %s" % [DB.SPELLS[s].name, DB.REGIONS[reg]], "kind": "shrine", "key": s}
-			return {"text": "Defeat %s (level %d)" % [DB.BOSSES[b].name, DB.BOSSES[b].lv], "kind": "boss", "key": b}
-	for s in DB.GRAND:
+			return _learn(s)
+	for b in DB.BOSS_ORDER:
+		if b in bosses:
+			continue
+		var reg: int = DB.BOSSES[b].region
+		for s in DB.SPELL_ORDER:
+			if DB.SPELL_REGION.get(s, -1) == reg and not spells.has(s):
+				return _learn(s)
+		if b == "unspoken":
+			for g in ["tide", "guardian", "dragon", "nova"]:
+				if not spells.has(g):
+					return _master(g)
+			return {"text": "Enter the gate and face The Unspoken", "kind": "gate", "key": "", "w": 0}
+		var w := DB.world_of(reg)
+		if DB.has_beacons(b) and lit_beacons(reg) < 2:
+			return {"text": "Light the beacons of %s, %d of 2" % [DB.REGIONS[reg], lit_beacons(reg)], "kind": "beacon", "key": reg, "w": w}
+		return {"text": "Defeat %s (level %d)" % [DB.BOSSES[b].name, DB.BOSSES[b].lv], "kind": "boss", "key": b, "w": w}
+	for s in DB.SPELL_ORDER:
 		if not spells.has(s):
-			for b in DB.BOSSES:
-				if DB.BOSSES[b].get("teaches", "") == s:
-					return {"text": "Take the Master Trial for %s" % DB.SPELLS[s].name, "kind": "boss", "key": b}
-	if not "unspoken" in bosses:
-		return {"text": "Enter the gate and face The Unspoken", "kind": "gate", "key": ""}
-	return {"text": "Go deeper into the Endless Rift", "kind": "gate", "key": ""}
+			return _master(s) if s in DB.GRAND else _learn(s)
+	return {"text": "Go deeper into the Endless Rift", "kind": "gate", "key": "", "w": 0}
 
 
-func _spell_region(id: String) -> int:
-	return {"frost": 0, "gale": 0, "stone": 0, "serpent": 1, "ward": 1, "storm": 2, "mend": 2, "meteor": 3, "time": 3, "void": 4, "star": 4}.get(id, 0)
+func _learn(s: String) -> Dictionary:
+	var reg: int = DB.SPELL_REGION[s]
+	return {"text": "Learn %s in %s" % [DB.SPELLS[s].name, DB.REGIONS[reg]], "kind": "shrine", "key": s, "w": DB.world_of(reg)}
+
+
+func _master(s: String) -> Dictionary:
+	for b in DB.BOSSES:
+		if DB.BOSSES[b].get("teaches", "") == s:
+			return {"text": "Take the Master Trial for %s" % DB.SPELLS[s].name, "kind": "boss", "key": b, "w": DB.world_of(DB.BOSSES[b].region)}
+	return {}

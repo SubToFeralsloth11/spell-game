@@ -19,16 +19,16 @@ func setup_boss(b: String, lv: int, pos: Vector3) -> void:
 	id = b
 	def = DB.BOSSES[b]
 	level = lv
-	rig = Rig.make("wyrm_head" if b == "rimewyrm" else b)
+	rig = Rig.make(def.worm[0] if def.has("worm") else b)
 	_finish(pos)
 	awake = true
 	max_hp *= 2.0
 	hp = max_hp
 	dmg = def.dmg * (1.0 + (lv - 1) * 0.07)
 	cd = 1.6
-	if b == "rimewyrm":
+	if def.has("worm"):
 		for i in 8:
-			var s := Rig.make("wyrm_seg")
+			var s := Rig.make(def.worm[1])
 			s.scale = Vector3.ONE * lerpf(1.2, 0.5, i / 7.0)
 			G.director.add_child(s)
 			s.position = pos
@@ -43,9 +43,7 @@ func damage(d: float, spell := "", o := {}) -> void:
 	super.damage(d, spell, o)
 	if dead:
 		return
-	var next := 1.0 - (phase_n + 1) / 3.0
-	if bid == "unspoken":
-		next = 1.0 - (phase_n + 1) / 5.0
+	var next := 1.0 - (phase_n + 1) / float(def.get("phases", 3))
 	if next > 0.01 and hp <= max_hp * next and locks.is_empty():
 		phase_n += 1
 		hp = maxf(hp, max_hp * next)
@@ -56,7 +54,7 @@ func _seal() -> void:
 	G.director.cancel_hazards(self)
 	hidden = false
 	_fade_to = 0.0
-	var k := P.known()
+	var k: Array = P.deck.duplicate()
 	k.shuffle()
 	locks = []
 	for i in int(def.locks) + (1 if phase_n > 1 else 0):
@@ -66,6 +64,7 @@ func _seal() -> void:
 	stun_t = 0.0
 	freeze_t = 0.0
 	burn_t = 0.0
+	_ghosts.clear()
 	_go("sealed")
 	Sfx.play("roar")
 	G.fx.add_shake(0.8)
@@ -105,7 +104,7 @@ func _think(dt: float) -> void:
 	if not G.player.alive:
 		rig.windup = 0.0
 		return
-	if bid == "rimewyrm":
+	if def.has("worm"):
 		_worm(dt)
 	if state == "sealed":
 		face = _to()
@@ -146,15 +145,15 @@ func _think(dt: float) -> void:
 
 func _roam() -> void:
 	var d := _dist()
-	if bid == "rimewyrm":
+	if def.has("worm"):
 		var side := _to().rotated(Vector3.UP, PI / 2 * spin)
 		_walk((face * 2.5 + (side + _to() * clampf((d - 8.0) * 0.3, -1.0, 1.0)).normalized() * 0.35).normalized(), 0.85)
 		return
 	face = _to()
-	var keep := 9.0 if def.anim == "float" else 4.0
+	var keep := 9.0 if def.anim in ["float", "fly"] else 4.0
 	if d > keep:
 		_walk(_to())
-	elif d < keep - 3.0 and def.anim == "float":
+	elif d < keep - 3.0 and keep > 5.0:
 		_walk(-_to())
 		face = _to()
 
@@ -504,6 +503,210 @@ func _m_spiral(_dt: float) -> void:
 		if step > 34 + phase_n * 5:
 			spin = -spin
 			_done(1.6)
+
+
+## Wide rows of shots march across the field with one gap. Find it.
+func _m_wall(_dt: float) -> void:
+	face = _to()
+	rig.windup = 0.6
+	timer -= _dt
+	if timer <= 0.0:
+		timer = 1.15 * _rate()
+		step += 1
+		var d := _to().rotated(Vector3.UP, randf_range(-0.5, 0.5)) if step > 1 else _to()
+		var side := d.rotated(Vector3.UP, PI / 2)
+		var from := G.player.position - d * 13.0
+		var gap := randi_range(-3, 3)
+		Sfx.play("shoot", 0.0, 0.7)
+		for i in range(-7, 8):
+			if absi(i - gap) < 2:
+				continue
+			var s := G.spells.shoot(from + side * i * 1.35 + Vector3(0, 1.1, 0), d, 8.5 + phase_n * 0.6, dmg * 0.65, "", {"size": 1.3, "life": 3.0})
+			s.hostile = true
+			s.col = def.col
+			s.src = self
+		if step >= 3 + phase_n:
+			_done(1.6)
+
+
+## Drags everything in, then lets go.
+func _m_pull(_dt: float) -> void:
+	if step == 0:
+		step = 1
+		Sfx.play("void")
+		G.director.hazard("circle", position, Vector3.ZERO, Vector2(8.0, 0), 2.5 * _rate(), dmg * 1.4, self, {"col": def.col})
+	rig.windup = clampf(st / 2.5, 0.0, 1.0)
+	var d := G.dir_to(G.player.position, position)
+	if _dist() < 20.0 and G.player.dash_t <= 0.0 and not G.player.airborne():
+		G.player.position = G.world.slide(G.player.position, G.player.position + d * 4.6 * _dt, 0.45)
+	for i in 3:
+		var a := randf() * TAU
+		var o := Vector3(cos(a), 0.1, sin(a)) * randf_range(6.0, 14.0)
+		G.fx.p(Fx.STREAK, position + o, -o * 1.6, 0.25, 0.03, 0.55, def.col, 0.0, 0.0, 1.0, 7.0)
+	if st > 2.5 * _rate():
+		rig.attack = 1.0
+		G.fx.add_shake(0.9)
+		_done(1.6)
+
+
+## Lanes of light across the arena, first one way, then the other.
+func _m_lanes(_dt: float) -> void:
+	face = _to()
+	timer -= _dt
+	rig.windup = 0.5
+	if timer <= 0.0:
+		timer = 1.25 * _rate()
+		var d := Vector3.FORWARD.rotated(Vector3.UP, step * PI / 2 + randf_range(-0.2, 0.2))
+		var side := d.rotated(Vector3.UP, PI / 2)
+		var off := randf_range(-2.0, 2.0)
+		for i in range(-3, 4):
+			G.director.hazard("line", G.player.position + side * (i * 4.6 + off) - d * 17.0, d, Vector2(2.3, 34.0), 1.1 * _rate(), dmg * 0.9, null, {"beam": def.col})
+		step += 1
+		if step >= 3 + phase_n:
+			_done(1.6)
+
+
+## A chain of quick lunges.
+func _m_dashes(_dt: float) -> void:
+	var w := 0.55 * _rate()
+	if step % 2 == 0:
+		if timer == 0.0:
+			timer = 1.0
+			target_pos = G.dir_to(position, G.player.position + G.player.vel * 0.3)
+			G.director.hazard("line", position, target_pos, Vector2(3.0, 13.0), w, 0.0, self, {"visual": true})
+			Sfx.play("warn", -4.0, 1.3)
+		face = target_pos
+		if _wind(w):
+			step += 1
+			st = 0.0
+			rig.windup = 0.0
+			_charge_hit = false
+			Sfx.play("dash", 0.0, 0.7)
+	else:
+		vel = target_pos * 27.0
+		rig.attack = 0.7
+		G.fx.p(Fx.GLOW, position + Vector3(0, height * 0.3, 0), Vector3.ZERO, radius * 2.0, 0.5, 0.35, Color(def.col, 0.5))
+		if not _charge_hit and _touch(0.7):
+			_charge_hit = true
+			G.player.hurt(dmg, self)
+		if st > 0.46:
+			step += 1
+			st = 0.0
+			timer = 0.0
+			if step >= 6 + phase_n * 2:
+				_done(2.0)
+
+
+## Flies the length of the field, bombs falling in its wake.
+func _m_bombrun(_dt: float) -> void:
+	if step == 0:
+		step = 1
+		target_pos = _to()
+		G.director.hazard("line", position, target_pos, Vector2(7.0, 26.0), 1.0 * _rate(), 0.0, self, {"visual": true})
+		Sfx.play("roar", -2.0, 1.2)
+		timer = 0.0
+	elif step == 1:
+		face = target_pos
+		if _wind(1.0 * _rate()):
+			step = 2
+			st = 0.0
+	else:
+		vel = target_pos * 23.0
+		timer -= _dt
+		if timer <= 0.0:
+			timer = 0.09
+			var side := target_pos.rotated(Vector3.UP, PI / 2)
+			G.director.hazard("circle", position + side * randf_range(-3.2, 3.2), Vector3.ZERO, Vector2(2.5, 0), 0.6, dmg * 0.9, null, {"col": def.col})
+		if st > 1.1:
+			st = 0.0
+			step = 0 if randf() < 0.25 + phase_n * 0.2 and base < 2.0 else 3
+			base += 1.0
+			if step == 3:
+				base = 0.0
+				_done(1.8)
+
+
+## Splits its image around you. Every one of them fires; only one of them is real.
+func _m_mirrors(_dt: float) -> void:
+	timer -= _dt
+	rig.windup = 0.4
+	face = _to()
+	if step == 0:
+		step = 1
+		timer = 0.7
+		base = randf() * TAU
+		var n := 4 + mini(phase_n, 2)
+		G.fx.burst(position + Vector3(0, 2, 0), def.col, 20, 9.0, 0.6, 0.6, Fx.SHARD, 6.0, 0.5)
+		position = G.world.slide(position, G.player.position + Vector3(cos(base), 0, sin(base)) * 9.0, 1.0)
+		for i in range(1, n):
+			var a := base + i * TAU / n
+			_ghosts.append(G.player.position + Vector3(cos(a), 0, sin(a)) * 9.0)
+		Sfx.play("warp", -2.0, 0.8)
+	for g: Vector3 in _ghosts:
+		for i in 2:
+			G.fx.p(Fx.GLOW, Vector3(g.x, G.world.ground(g.x, g.z) + randf() * height * 0.8, g.z) + Vector3(randf_range(-.6, .6), 0, randf_range(-.6, .6)), Vector3(0, 1, 0), 1.6, 0.5, 0.3, Color(def.col, 0.7))
+	if timer <= 0.0 and step >= 1:
+		timer = 0.75 * _rate()
+		step += 1
+		rig.attack = 1.0
+		for g: Vector3 in _ghosts + [position]:
+			var d := G.dir_to(g, G.player.position)
+			for k in 2:
+				var s := G.spells.shoot(Vector3(g.x, G.player.position.y + 1.2, g.z) + d, d.rotated(Vector3.UP, (k - 0.5) * 0.24), 11.0, dmg * 0.6, "", {"size": 1.2, "life": 1.8})
+				s.hostile = true
+				s.col = def.col
+				s.src = self
+		if step > 4 + phase_n:
+			_ghosts.clear()
+			_done(1.5)
+
+
+var _ghosts: Array = []
+
+
+## Fire closes in from the edge in rings, then bursts from the middle.
+func _m_inferno(_dt: float) -> void:
+	face = _to()
+	rig.windup = 0.7
+	timer -= _dt
+	if step == 0:
+		target_pos = G.player.position
+	if timer <= 0.0 and step < 4:
+		timer = 0.42 * _rate()
+		var r := 11.5 - step * 2.7
+		var n := int(r * 1.7)
+		var hole := randi() % n
+		for i in n:
+			if absi(i - hole) < 2:
+				continue
+			var a := i * TAU / n
+			G.director.hazard("circle", target_pos + Vector3(cos(a), 0, sin(a)) * r, Vector3.ZERO, Vector2(1.9, 0), 1.0 * _rate(), dmg * 0.85, null, {"col": Color("ff7a2f")})
+		step += 1
+		if step == 4:
+			G.director.hazard("circle", target_pos, Vector3.ZERO, Vector2(3.0, 0), 1.5 * _rate(), dmg, null, {"col": Color("ff7a2f")})
+	if st > 3.2 * _rate():
+		_done(1.4)
+
+
+## The floor becomes a night sky: stars mark points, and lines snap between them.
+func _m_starfield(_dt: float) -> void:
+	face = _to()
+	rig.windup = 0.6
+	timer -= _dt
+	if timer <= 0.0:
+		timer = 1.0 * _rate()
+		step += 1
+		var pts := []
+		for i in 5:
+			var a := i * TAU / 5.0 + randf() * 0.7
+			pts.append(G.player.position + Vector3(cos(a), 0, sin(a)) * randf_range(6.0, 9.5))
+		for i in 5:
+			var p: Vector3 = pts[i]
+			var q: Vector3 = pts[(i + 2) % 5]
+			G.fx.p(Fx.STAR, p + Vector3(0, 1.0, 0), Vector3.ZERO, 2.4, 1.0, 1.0 * _rate(), Color("ffffff"))
+			G.director.hazard("line", p, G.dir_to(p, q), Vector2(1.5, G.dist(p, q)), 1.05 * _rate(), dmg * 0.9, null, {"beam": def.col})
+		if step >= 3 + phase_n:
+			_done(1.5)
 
 
 func _worm(dt: float) -> void:

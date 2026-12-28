@@ -6,7 +6,7 @@ signal finished(passed: bool, stars: int)
 
 const TURN := 9.0             # shield turn speed, radians per second
 const HALF := 0.40            # half the shield's width
-const QUICK := {"frost": 2.5, "mend": 3.0, "star": 4.0, "tide": 4.0, "guardian": 4.5, "dragon": 4.5, "nova": 6.0}   # seconds for the last trace
+const QUICK := {"frost": 2.5, "mend": 3.0, "star": 4.0, "tide": 4.0, "guardian": 4.5, "dragon": 4.5, "nova": 6.0, "grapple": 2.4, "prism": 2.4, "thunderbird": 5.5, "worldtree": 6.0, "phoenix": 4.5, "blacksun": 6.0}   # seconds for the last trace
 
 const GUARD := 0.62            # shield radius, in shrine radii
 
@@ -52,21 +52,21 @@ func open(id: String) -> void:
 		"trace":
 			stages = [{"k": "trace", "a": 0.95, "lim": 9.0}, {"k": "trace", "a": 0.4, "lim": 8.0}, {"k": "trace", "a": 0.4, "lim": QUICK.get(id, 4.0), "quick": true}]
 		"follow":
-			var hard: int = {"gale": 0, "serpent": 1, "void": 2}[id]
+			var hard: int = {"gale": 0, "serpent": 1, "void": 2}.get(id, DB.TRIALS[id].get("h", 0))
 			stages = [{"k": "follow", "spd": 250.0 + hard * 35.0}, {"k": "follow", "spd": 340.0 + hard * 45.0, "turn": hard >= 1}]
 			if hard == 2:
 				stages.append({"k": "follow", "spd": 470.0, "turn": true})
 		"pulse":
-			var h: int = {"stone": 0, "storm": 1, "meteor": 2}[id]
+			var h: int = {"stone": 0, "storm": 1, "meteor": 2}.get(id, DB.TRIALS[id].get("h", 0))
 			stages = [{"k": "pulse", "n": 8 + h * 3, "gap": [0.72, 0.52, 0.56][h], "lead": [1.15, 0.95, 0.95][h], "pair": h == 2},
 				{"k": "pulse", "n": 10 + h * 4, "gap": [0.6, 0.42, 0.46][h], "lead": [1.0, 0.85, 0.85][h], "pair": h == 2}]
 		"guard":
-			var hours := id == "time"
+			var hours: bool = id == "time" or DB.TRIALS[id].get("h", 0) == 1
 			for i in 3:
 				stages.append({"k": "guard", "n": [9, 12, 15][i] + (2 if hours else 0), "gap": [0.86, 0.7, 0.58][i], "lead": [1.65, 1.45, 1.25][i],
 					"gold": [3, 4, 5][i] if hours else 0, "leaks": 2})
 		"master":
-			var x: int = {"tide": 0, "guardian": 1, "dragon": 2, "nova": 3}[id]
+			var x: int = {"tide": 0, "guardian": 1, "dragon": 2, "nova": 3}.get(id, DB.TRIALS[id].get("h", 0))
 			stages = [{"k": "trace", "a": 0.8, "lim": 9.0}, {"k": "trace", "a": 0.4, "lim": QUICK.get(id, 4.0), "quick": true}, {"k": "follow", "spd": 380.0 + x * 40.0, "turn": x > 0},
 				{"k": "pulse", "n": 14 + x * 2, "gap": 0.44 - x * 0.02, "lead": 0.85, "pair": x > 1}]
 

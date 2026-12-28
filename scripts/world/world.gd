@@ -1,12 +1,24 @@
 class_name World
 extends Node3D
-## The island: terrain, water, grass, props, collisions, light and time of day.
+## The land underfoot: terrain, sea, grass, props, collisions, light and time of day. Four worlds share this one node.
 
 const CHUNK := 32.0
 const SOLID := {"oak": .5, "birch": .35, "pine": .45, "willow": .55, "gloomtree": .45, "cactus": .45, "palm": .35, "rock": 1.0, "redrock": 1.0, "snowrock": 1.0,
-	"icecrystal": .7, "gloomcrystal": .7, "shroom": .4, "pillar": .6, "house": 2.3, "house2": 2.3, "lantern": .2, "tent": 1.5, "bones": .7}
-const SWAY := ["oak", "birch", "pine", "willow", "gloomtree", "palm", "bush", "flower", "reeds"]
+	"icecrystal": .7, "gloomcrystal": .7, "shroom": .4, "pillar": .6, "house": 2.3, "house2": 2.3, "lantern": .2, "tent": 1.5, "bones": .7,
+	"skytree": .45, "blossom": .4, "cloudrock": .7, "stormrod": .4, "glassflower": .6, "skypillar": .6, "ashtree": .4, "lavarock": .8, "obsidian": .8, "gear": .8, "chimney": .7, "ribs": .7,
+	"papertree": .4, "inkspire": .6, "quill": .4, "bookstack": .9, "lampstar": .25, "inkpot": .9}
+const SWAY := ["oak", "birch", "pine", "willow", "gloomtree", "palm", "bush", "flower", "reeds", "skytree", "blossom", "papertree"]
 
+## Sea colours, how much the sea is lit by the sun, and how much it glows.
+const SEAS := [
+	{"deep": Color(0.09, 0.32, 0.45), "shallow": Color(0.25, 0.62, 0.64), "foam": Color(0.92, 0.98, 0.96), "mode": 0},
+	{"deep": Color("9fb9dc"), "shallow": Color("e6eefb"), "foam": Color("ffffff"), "mode": 1},
+	{"deep": Color("8e1f08"), "shallow": Color("ff7a1c"), "foam": Color("ffd25a"), "mode": 2},
+	{"deep": Color("08070f"), "shallow": Color("2a2740"), "foam": Color("8f86c9"), "mode": 0},
+]
+
+var wid := -1                  # which world is loaded, 0..3
+var hub := Vector3.ZERO        # the safe place monsters keep away from
 var n: int
 var half: float
 var cell: float
@@ -36,8 +48,21 @@ var _amb := Color.WHITE
 var storm := 0.0               # boss mood, 0..1
 
 
-func build() -> void:
-	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/world.json"))
+func build(w := 0) -> void:
+	_make_ground()
+	_make_grass(2600)
+	_make_light()
+	detail_tex = load("res://assets/detail.png")
+	load_world(w)
+
+
+## Swaps the whole land out for another one.
+func load_world(w: int) -> void:
+	if w == wid:
+		return
+	wid = w
+	var file := "res://data/world%s" % (str(w) if w > 0 else "")
+	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(file + ".json"))
 	n = int(meta.n)
 	half = meta.half
 	cell = meta.cell
@@ -45,18 +70,30 @@ func build() -> void:
 	_types = meta.types
 	for q: Dictionary in pois:
 		q.region = int(q.region)
-	var b := FileAccess.get_file_as_bytes("res://data/world.bin")
+		q.erase("solid")
+		if q.kind == "hub":
+			hub = Vector3(q.x, 0, q.z)
+	var b := ModelLib.unpack(file + ".bin")
 	var nn := n * n
 	heights = b.slice(0, nn * 4).to_float32_array()
 	regions = b.slice(nn * 8, nn * 9)
 	height_tex = ImageTexture.create_from_image(Image.create_from_data(n, n, false, Image.FORMAT_RF, b.slice(0, nn * 4)))
 	color_tex = ImageTexture.create_from_image(Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, b.slice(nn * 4, nn * 8)))
-	detail_tex = load("res://assets/detail.png")
+	_chunks.clear()
+	_solids.clear()
 	_index_props(b.slice(nn * 9).to_float32_array())
-	_make_ground()
-	_make_grass(2600)
 	_make_props()
-	_make_light()
+	for id in ["ground", "water", "grass"]:
+		var m: ShaderMaterial = {"ground": _ground, "water": _water, "grass": _grass}[id].material_override
+		m.set_shader_parameter("height_tex", height_tex)
+		m.set_shader_parameter("detail_tex", detail_tex)
+		if id != "water":
+			m.set_shader_parameter("color_tex", color_tex)
+	var sea: Dictionary = SEAS[w]
+	for k in sea:
+		_water_mat.set_shader_parameter(k, sea[k])
+	_centre = Vector2i(9999, 9999)
+	_wind = 0.0
 
 
 func _index_props(f: PackedFloat32Array) -> void:
@@ -125,10 +162,6 @@ func _make_ground() -> void:
 func _mat(id: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/%s.gdshader" % id)
-	m.set_shader_parameter("height_tex", height_tex)
-	m.set_shader_parameter("detail_tex", detail_tex)
-	if id != "water":
-		m.set_shader_parameter("color_tex", color_tex)
 	return m
 
 
@@ -168,6 +201,9 @@ func _make_grass(count: int) -> void:
 
 
 func _make_props() -> void:
+	for ty in _mms:
+		_mms[ty].queue_free()
+	_mms.clear()
 	for ty: String in _types:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -257,9 +293,14 @@ func ground(x: float, z: float) -> float:
 
 
 func region_at(p: Vector3) -> int:
-	if p.x < -260 and p.z < -260:
+	if wid == 0 and p.x < -260 and p.z < -260:
 		return 5
 	return regions[clampi(int(round((p.z + half) / cell)), 0, n - 1) * n + clampi(int(round((p.x + half) / cell)), 0, n - 1)]
+
+
+## How far from the safe place at the middle of each world.
+func from_hub(p: Vector3) -> float:
+	return Vector2(p.x - hub.x, p.z - hub.z).length()
 
 
 func walkable(x: float, z: float) -> bool:
@@ -326,10 +367,13 @@ func _light(focus: Vector3, dt: float) -> void:
 	night = 1.0 - day
 	var reg := region_at(focus)
 	var dusk := clampf(1.0 - absf(day - 0.5) * 2.0, 0.0, 1.0)
-	var sc: Color = [Color("fff1cf"), Color("e9ecc0"), Color("eaf4ff"), Color("ffe6b0"), Color("d8bfff"), Color("c9a0ff")][reg]
-	var fc: Color = [Color("a9dbe0"), Color("93ab86"), Color("cfe8f5"), Color("f3d29a"), Color("5b4480"), Color("2a1c4a")][reg]
-	var ac: Color = [Color("9fc3e0"), Color("8fae9a"), Color("a9c6ea"), Color("d0b39a"), Color("8d7bc4"), Color("6a5aa8")][reg]
-	var lit: float = [1.0, .86, 1.0, 1.08, .74, .7][reg]
+	var sc: Color = [Color("fff1cf"), Color("e9ecc0"), Color("eaf4ff"), Color("ffe6b0"), Color("d8bfff"), Color("c9a0ff"),
+		Color("fff0c0"), Color("d3c4ff"), Color("ffe3ee"), Color("ffc59a"), Color("ffcf94"), Color("d9b4ff"), Color("fff6e6"), Color("b9c8ff"), Color("ffe2a8")][reg]
+	var fc: Color = [Color("a9dbe0"), Color("93ab86"), Color("cfe8f5"), Color("f3d29a"), Color("5b4480"), Color("2a1c4a"),
+		Color("cfe3f5"), Color("6d6596"), Color("e3d3ec"), Color("6e3a2c"), Color("7a4a30"), Color("3a2036"), Color("e4e0d4"), Color("26305c"), Color("17131f")][reg]
+	var ac: Color = [Color("9fc3e0"), Color("8fae9a"), Color("a9c6ea"), Color("d0b39a"), Color("8d7bc4"), Color("6a5aa8"),
+		Color("b5cbe8"), Color("8f86c8"), Color("c3b5dc"), Color("a5705e"), Color("a87e62"), Color("80609c"), Color("b8bccb"), Color("7d8cd0"), Color("8b7a9c")][reg]
+	var lit: float = [1.0, .86, 1.0, 1.08, .74, .7, 1.06, .78, 1.0, .86, .92, .78, .98, .74, .8][reg]
 	sc = sc.lerp(Color("ff9d5c"), dusk * 0.6).lerp(Color("7f9fe8"), night * 0.85)
 	fc = fc.lerp(Color("f0a070"), dusk * 0.4).lerp(Color("16233f"), night * 0.85)
 	ac = ac.lerp(Color("4a5f9a"), night * 0.7)

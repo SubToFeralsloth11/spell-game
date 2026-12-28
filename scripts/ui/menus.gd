@@ -68,6 +68,11 @@ func open(what: String) -> void:
 		"shop": shop()
 		"smith": smith()
 		"gate": gate()
+		"brewer": brewer()
+		"tamer": tamer()
+		"scribe": scribe()
+		"outfitter": outfitter()
+		"worlds": worlds()
 		"rift": rift()
 
 
@@ -165,8 +170,7 @@ func _use(d: Dictionary) -> void:
 func to_title() -> void:
 	G.director.reset()
 	G.spells.clear()
-	G.player.position = Vector3(0, G.world.ground(0, 9), 9)
-	G.player.vel = Vector3.ZERO
+	G.main.show_home()
 	G.main.state = "title"
 	Sfx.music("title")
 	title()
@@ -228,22 +232,33 @@ func book(tab: String) -> void:
 func _tab_spells(p: Control) -> void:
 	var v := UI.vbox(10)
 	p.add_child(UI.scroll(v))
+	var cap := P.spell_cap()
+	if P.spells.size() > DB.DECK or P.deck.size() < P.spells.size():
+		v.add_child(UI.label("%d of %d sigils in hand. Only sigils in hand can be drawn." % [P.deck.size(), DB.DECK], 22, UI.GOLD, null, true))
 	for id in DB.SPELL_ORDER:
 		var s: Dictionary = DB.SPELLS[id]
 		var got := P.spells.has(id)
-		var c := UI.card()
+		var held = id in P.deck
+		var c := UI.card(UI.CARD, s.color.darkened(0.3), 2 if held else 0)
 		v.add_child(c)
 		var h := UI.hbox(16)
 		c.add_child(h)
 		h.add_child(Icon.make("sigil", id, s.color, 76, not got))
 		var t := UI.vbox(2)
 		h.add_child(t)
-		var lv := P.spell_lv(id)
+		var lv := int(P.spells[id].lv) if got else 0
 		t.add_child(UI.label(s.name + ("   level %d" % lv if got else ""), 27, s.color if got else UI.DIM, UI.display))
 		if got:
 			t.add_child(UI.label("%s. %s" % [s.draw, s.desc], 21, UI.TEXT, null, true))
-			if lv < 5:
-				t.add_child(UI.label("Next: %s" % s.ups[lv], 20, UI.GOOD, null, true))
+			if P.inked.has(id):
+				var ink: Dictionary = DB.INKS[P.inked[id]]
+				t.add_child(UI.label("%s: %s" % [ink.name, ink.desc], 20, ink.col, null, true))
+			var side := UI.vbox(6)
+			side.size_flags_horizontal = SIZE_SHRINK_END
+			side.alignment = BoxContainer.ALIGNMENT_CENTER
+			h.add_child(side)
+			if lv < cap:
+				t.add_child(UI.label("Next: %s" % (s.ups[lv] if lv < 5 else "16% more power"), 20, UI.GOOD, null, true))
 				var cost := DB.upgrade_cost(lv)
 				var b := UI.button("%d essence" % cost, func():
 					P.essence -= cost
@@ -252,17 +267,36 @@ func _tab_spells(p: Control) -> void:
 					P.save_game()
 					_refresh_keep("spells"), P.essence >= cost, 168)
 				b.disabled = P.essence < cost
-				b.size_flags_vertical = SIZE_SHRINK_CENTER
-				h.add_child(b)
+				side.add_child(b)
 			else:
-				h.add_child(UI.label("Mastered", 23, UI.GOLD))
+				side.add_child(UI.label("Mastered", 23, UI.GOLD))
+			if id != "ember" and P.spells.size() > 4:
+				var d := UI.button("Put away" if held else "Take in hand", func():
+					if held:
+						P.rest_spell(id)
+					elif not P.ready_spell(id):
+						Sfx.play("fizzle")
+						return
+					P.save_game()
+					_refresh_keep("spells"), false, 168)
+				d.disabled = not held and P.deck.size() >= DB.DECK
+				side.add_child(d)
 		else:
-			var where := "Learn it at a shrine in %s" % DB.REGIONS[P._spell_region(id)]
+			var where := ""
 			if id in DB.GRAND:
 				for b in DB.BOSSES:
 					if DB.BOSSES[b].get("teaches", "") == id:
 						where = "Grand spell. Defeat %s, then pass the Master Trial" % DB.BOSSES[b].name
+			else:
+				where = "Learn it at a shrine in %s" % DB.REGIONS[DB.SPELL_REGION[id]]
 			t.add_child(UI.label(where, 21, UI.DIM, null, true))
+	v.add_child(UI.label("Duets, %d of %d found" % [P.duets.size(), DB.DUETS.size()], 30, UI.TEXT, UI.display))
+	v.add_child(UI.label("Some spells answer each other. Draw the second within three seconds of the first.", 21, UI.DIM, null, true))
+	for d in DB.DUETS:
+		var u: Dictionary = DB.DUETS[d]
+		var known = d in P.duets
+		var pair := "%s, then %s" % [DB.SPELLS[u.a].name, DB.SPELLS[u.b].name if known or P.spells.has(u.a) else "???"]
+		v.add_child(UI.label("%s: %s%s" % [u.name if known else "???", pair, ". " + u.desc if known else ""], 21, u.color if known else UI.DIM, null, true))
 	v.add_child(UI.label("Reactions", 30, UI.TEXT, UI.display))
 	for r in DB.REACTIONS:
 		var d: Dictionary = DB.REACTIONS[r]
@@ -292,7 +326,29 @@ func _tab_satchel(p: Control) -> void:
 	top.add_child(tv)
 	tv.add_child(UI.label("%s +%d" % [st.name, P.staff_lv() - 1], 27, st.col, UI.display))
 	tv.add_child(UI.label(st.desc, 21, UI.TEXT, null, true))
-	tv.add_child(UI.label("Robe +%d   Hat +%d   Boots +%d.  Upgrade these at the smith in Lanternrest." % [P.gear.robe, P.gear.hat, P.gear.boots], 20, UI.DIM, null, true))
+	tv.add_child(UI.label("%s. Robe +%d   Hat +%d   Boots +%d.  Upgrade these at the smith in Lanternrest." % [DB.OUTFITS[P.outfit].name, P.gear.robe, P.gear.hat, P.gear.boots], 20, UI.DIM, null, true))
+	if P.pet != "":
+		var pd: Dictionary = DB.PETS[P.pet]
+		var pr := UI.hbox(14)
+		v.add_child(pr)
+		pr.add_child(Icon.make("pet", P.pet, pd.col, 60))
+		var pv := UI.vbox(0)
+		pr.add_child(pv)
+		pv.add_child(UI.label("%s, level %d" % [pd.name, P.pet_lv()], 24, pd.col))
+		pv.add_child(UI.label(pd.desc, 20, UI.TEXT, null, true))
+	if P.potions.values().any(func(n): return int(n) > 0):
+		v.add_child(UI.label("Potions. Tap one to put it on your belt.", 22, UI.DIM, null, true))
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 8)
+		row.add_theme_constant_override("v_separation", 8)
+		v.add_child(row)
+		for id in DB.POTIONS:
+			var n := int(P.potions.get(id, 0))
+			if n > 0:
+				var b := UI.button("%s x%d" % [DB.POTIONS[id].name, n], func():
+					P.belt = id
+					_refresh_keep("satchel"), P.belt == id)
+				row.add_child(b)
 	v.add_child(UI.label("Damage x%.2f    Crit %d%%    Speed %.1f    Mana %.1f per second" % [P.power(), int(P.crit() * 100), P.speed(), P.mana_regen()], 21, UI.GOLD, null, true))
 	v.add_child(UI.label("Relics, %d of %d worn" % [P.equipped.size(), P.relic_slots()], 28, UI.TEXT, UI.display))
 	if P.relics.is_empty():
@@ -362,6 +418,7 @@ func _tab_contracts(p: Control) -> void:
 		b.add_child(UI.label("%d of %d.  Pays %d gold and %d essence" % [int(c.p), int(c.n), int(c.gold), int(c.essence)], 21, UI.DIM))
 	var s: Dictionary = P.stats
 	v.add_child(UI.label("So far", 28, UI.TEXT, UI.display))
+	v.add_child(UI.label("%d perfect dodges, %d breaks, %d surges, %d of %d familiars, %d of %d relics, %d of %d rulers defeated." % [s.dodges, s.breaks, s.surges, P.pets.size(), DB.PETS.size(), P.relics.size(), DB.RELICS.size(), P.bosses.size(), DB.BOSSES.size()], 22, UI.DIM, null, true))
 	v.add_child(UI.label("%d contracts, %d monsters, %d perfect sigils, %d parries, best Resonance x%d, Rift floor %d, %d events, %d falls. %d h %d min." % [P.contracts_done, s.kills, s.perfects, s.parries, s.best_chain, s.rift_best, s.events, s.deaths, int(s.time) / 3600, int(s.time) / 60 % 60], 22, UI.DIM, null, true))
 
 
@@ -397,7 +454,7 @@ func _tab_map(p: Control) -> void:
 	mv.mouse_filter = MOUSE_FILTER_IGNORE
 	h.add_child(mv)
 	var v := UI.vbox(8)
-	v.add_child(UI.label("Waystones", 28, UI.TEXT, UI.display))
+	v.add_child(UI.label(DB.WORLDS[G.world.wid].name, 28, DB.WORLDS[G.world.wid].col, UI.display))
 	var stuck := G.director.in_combat() or G.director.boss != null
 	if stuck:
 		v.add_child(UI.label("You can't travel in a fight.", 21, UI.BAD, null, true))
@@ -411,7 +468,17 @@ func _tab_map(p: Control) -> void:
 				G.main.warp(P.home))
 			b.disabled = stuck
 			v.add_child(b)
-	v.add_child(UI.label("Triangles are bosses, coloured dots are shrines, blue rings are rune circles, brown boxes are chests.", 19, UI.DIM, null, true))
+	for w in DB.WORLDS.size():
+		if w != G.world.wid and P.world_open(w):
+			var b := UI.button(DB.WORLDS[w].name, func():
+				G.hud.resume()
+				if G.director.rift_on:
+					G.director.reset()
+				G.main.travel(w))
+			b.add_theme_color_override("font_color", DB.WORLDS[w].col)
+			b.disabled = stuck
+			v.add_child(b)
+	v.add_child(UI.label("Red triangles are bosses, coloured dots are shrines, blue rings are rune circles, brown boxes are chests, green dots are nests, and orange flames are beacons.", 19, UI.DIM, null, true))
 	var sc := UI.scroll(v)
 	sc.size_flags_horizontal = SIZE_FILL
 	sc.custom_minimum_size.x = 260
@@ -464,7 +531,7 @@ func _tab_settings(p: Control) -> void:
 		to_title()))
 	v.add_child(UI.button("Copy save code", func(): copy_code()))
 	v.add_child(UI.label("Playing on another device? Copy your code, open the game there and choose Use save code on the title screen.", 21, UI.DIM, null, true))
-	v.add_child(UI.label("Keyboard: WASD to walk, mouse to draw, F or right click to parry, Space to dash, E to interact, M for map.", 21, UI.DIM, null, true))
+	v.add_child(UI.label("Keyboard: WASD to walk, mouse to draw, F or right click to parry, Space to dash, R for Surge, Q to drink, E to interact, M for map.", 21, UI.DIM, null, true))
 
 
 # ---------------------------------------------------------------- rewards
@@ -547,6 +614,8 @@ func boss_card(id: String) -> void:
 	var r: Dictionary = DB.RELICS[d.relic]
 	var v := _center(600)
 	_title(v, "%s is defeated" % d.name if id != "unspoken" else "The word is silent", d.col, 42)
+	if id == "author":
+		_para(v, "The pen drops. For the first time, nobody knows what happens next.", UI.TEXT, 25)
 	if id == "unspoken":
 		P.finished = true
 		_para(v, "The island breathes out. Every sigil you drew is still glowing somewhere.", UI.TEXT, 25)
@@ -563,6 +632,17 @@ func boss_card(id: String) -> void:
 		"colossus": "The sand is still hot. Stand here for the Master Trial of Dragon's Breath.",
 		"hollow_king": "His crown points at a seven-point star. Stand here for the hardest trial of all.",
 		"unspoken": "The Endless Rift goes as deep as you do. How far can you take it?"}
+	news.merge({
+		"roc_queen": "The wind is nobody's now. Stormspire's beacons are waiting across the bridge.",
+		"thunderlord": "The clouds have a shape in them. Stand here for the Master Trial of the Thunderbird.",
+		"glass_empress": "Beneath the broken glass, a root. Stand here for the Master Trial of the World Tree. And the gate now opens on Cinderdeep.",
+		"cinderjaw": "Three mouths, all quiet. The Forgeworks are still running somewhere to the east.",
+		"engine_nine": "Somebody finally pulled the brake. The Glass Throne is next.",
+		"vharax": "One feather in all that ash is still warm. Stand here for the Master Trial of the Phoenix. And past the gate there is a white page.",
+		"fold_wyrm": "It unfolds, and it was only ever paper. Keep following the line.",
+		"archivist": "One book is out of place. Stand here for the Eclipse Trial.",
+		"author": "Every world past the gate is yours. The Endless Rift remembers all of it."})
+	news.unspoken = "It wasn't the only word. The gate hums with a new wind: Skyreach is open. Spells can now grow to level 10, and the smith can take your gear further."
 	_para(v, news[id], UI.GOLD, 23)
 	v.add_child(UI.button("Onward", func(): G.hud.resume(), true))
 
@@ -617,7 +697,7 @@ func smith() -> void:
 		var b: Button
 		if id == P.staff:
 			var lv: int = P.staves[id]
-			if lv > 10:
+			if lv >= P.staff_cap():
 				r.add_child(UI.label("Finished", 22, UI.GOLD))
 				continue
 			var cost := DB.staff_cost(lv)
@@ -651,7 +731,7 @@ func smith() -> void:
 		r.add_child(t)
 		t.add_child(UI.label("%s +%d" % [d.name, lv], 24, Color("bcd0ff")))
 		t.add_child(UI.label(d.desc, 18, UI.TEXT, null, true))
-		if lv >= 12:
+		if lv >= P.gear_cap():
 			r.add_child(UI.label("Finished", 22, UI.GOLD))
 			continue
 		var cost := DB.gear_cost(lv)
@@ -705,6 +785,10 @@ func shop() -> void:
 				nm = DB.RELICS[it.id].name
 				ds = DB.RELICS[it.id].desc
 				h.add_child(Icon.make("relic", it.id, Color.WHITE, 54))
+			"ink":
+				nm = DB.INKS[it.id].name
+				ds = DB.INKS[it.id].desc
+				h.add_child(Icon.make("ink", it.id, DB.INKS[it.id].col, 54))
 			"essence":
 				nm = "Bottled essence"
 				ds = "+%d essence" % it.n
@@ -727,6 +811,7 @@ func shop() -> void:
 					P.give_relic(it.id)
 					relic_card(it.id)
 					return
+				"ink": P.give_ink(it.id)
 				"essence": P.add_essence(it.n)
 				"heal": G.player.heal(P.max_hp())
 				"boon": P.pending_levels += 1
@@ -757,7 +842,225 @@ func gate() -> void:
 	v.add_child(f)
 	if f.disabled:
 		_para(v, "The Unspoken waits behind all five seals.")
+	for w in range(1, DB.WORLDS.size()):
+		var d: Dictionary = DB.WORLDS[w]
+		var open_ := P.world_open(w)
+		var b2 := UI.button("Step into %s (level %d)" % [d.name, d.from] if open_ else "??? opens when %s falls" % DB.BOSSES[d.need].name, func():
+			G.hud.resume()
+			G.main.travel(w), open_)
+		b2.disabled = not open_
+		v.add_child(b2)
 	v.add_child(UI.button("Back", func(): G.hud.resume()))
+
+
+func worlds() -> void:
+	_page()
+	var v := _center(620)
+	_title(v, "The gate", Color("c08bff"), 42)
+	for w in DB.WORLDS.size():
+		var d: Dictionary = DB.WORLDS[w]
+		if w == G.world.wid:
+			continue
+		var open_ := P.world_open(w)
+		var b := UI.button(d.name if open_ else "??? opens when %s falls" % DB.BOSSES[d.need].name, func():
+			G.hud.resume()
+			G.main.travel(w), open_)
+		b.disabled = not open_
+		v.add_child(b)
+	v.add_child(UI.button("Back", func(): G.hud.resume()))
+
+
+# ---------------------------------------------------------------- the new townsfolk
+## A shop page: a title, what you carry, and a scrolling list.
+func _stall(who: String, purse: String, col: Color) -> VBoxContainer:
+	_page()
+	var v0 := _center(900, 520)
+	var head := UI.hbox()
+	v0.add_child(head)
+	head.add_child(UI.label(who, 36, col, UI.display))
+	head.add_child(UI.spacer())
+	head.add_child(UI.label(purse, 24, UI.GOLD))
+	head.add_child(UI.button("Back", func(): G.hud.resume(), true, 110))
+	var v := UI.vbox(10)
+	v0.add_child(UI.scroll(v))
+	return v
+
+
+func _row(v: Container, icon: Icon, title_t: String, desc: String, col: Color, picked := false) -> HBoxContainer:
+	var c := UI.card(UI.CARD, col if picked else UI.LINE, 2 if picked else 0)
+	v.add_child(c)
+	var r := UI.hbox(12)
+	c.add_child(r)
+	r.add_child(icon)
+	var t := UI.vbox(0)
+	r.add_child(t)
+	t.add_child(UI.label(title_t, 25, col))
+	t.add_child(UI.label(desc, 20, UI.TEXT, null, true))
+	return r
+
+
+func _reopen(f: Callable) -> void:
+	var y := 0
+	for s in _root.find_children("*", "ScrollContainer", true, false):
+		y = s.scroll_vertical
+	P.save_game()
+	f.call()
+	await get_tree().process_frame
+	if _root:
+		for s in _root.find_children("*", "ScrollContainer", true, false):
+			s.scroll_vertical = y
+
+
+func brewer() -> void:
+	var v := _stall("Pip, the brewer", "%d gold   %d herbs" % [P.gold, P.herbs], Color("9dfc6a"))
+	v.add_child(UI.label("Monsters and chests drop herbs. Drink with the bottle button, or Q.", 21, UI.DIM, null, true))
+	for id in DB.POTIONS:
+		var d: Dictionary = DB.POTIONS[id]
+		var n := int(P.potions.get(id, 0))
+		var gold := int(d.gold * (1.0 + P.level * 0.05))
+		var r := _row(v, Icon.make("potion", id, d.col, 60), "%s, %d of %d" % [d.name, n, DB.POTION_MAX], d.desc, d.col, P.belt == id and n > 0)
+		var ok: bool = P.gold >= gold and P.herbs >= d.herbs and n < DB.POTION_MAX
+		if n > 0 and P.belt != id:
+			r.add_child(UI.button("To belt", func():
+				P.belt = id
+				_reopen(brewer), false, 104))
+		var b := UI.button("%d gold\n%d herbs" % [gold, d.herbs] if n < DB.POTION_MAX else "Full", func():
+			P.gold -= gold
+			P.herbs -= d.herbs
+			P.give_potion(id)
+			Sfx.play("pickup")
+			_reopen(brewer), ok, 124)
+		b.add_theme_font_size_override("font_size", 20)
+		b.disabled = not ok
+		r.add_child(b)
+
+
+func tamer() -> void:
+	var v := _stall("Wren, the tamer", "%d essence" % P.essence, Color("c8f08a"))
+	if P.pets.is_empty():
+		v.add_child(UI.label("No familiar yet. Look for nests: the green dots on your map. There is one in every region.", 23, UI.TEXT, null, true))
+	for id in DB.PETS:
+		var d: Dictionary = DB.PETS[id]
+		if not P.pets.has(id):
+			_row(v, Icon.make("pet", id, d.col, 64, true), "???", "Still in its egg somewhere.", UI.DIM)
+			continue
+		var lv: int = P.pets[id]
+		var r := _row(v, Icon.make("pet", id, d.col, 64), "%s, level %d" % [d.name, lv], d.desc, d.col, P.pet == id)
+		if P.pet != id:
+			r.add_child(UI.button("Walk with", func():
+				P.pet = id
+				_reopen(tamer), false, 130))
+		else:
+			r.add_child(UI.button("Send home", func():
+				P.pet = ""
+				_reopen(tamer), false, 130))
+		if lv < 10:
+			var cost := 60 * lv * lv + 60
+			var b := UI.button("Train\n%d" % cost, func():
+				P.essence -= cost
+				P.pets[id] = lv + 1
+				Sfx.play("level")
+				_reopen(tamer), P.essence >= cost, 104)
+			b.add_theme_font_size_override("font_size", 20)
+			b.disabled = P.essence < cost
+			r.add_child(b)
+
+
+var _ink := ""
+
+
+func scribe() -> void:
+	var v := _stall("Quill, the scribe", "%d gold" % P.gold, Color("c9b0ff"))
+	var have := DB.INKS.keys().filter(func(k): return int(P.inks.get(k, 0)) > 0)
+	if not _ink in have:
+		_ink = have[0] if have.size() > 0 else ""
+	v.add_child(UI.label("Ink changes how a spell works. Elites, chests and rulers drop bottles, and I sell a few." if have.is_empty() else "Pick an ink, then the spell to write in it. New ink replaces old.", 22, UI.DIM, null, true))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	v.add_child(g)
+	for id in DB.INKS:
+		var d: Dictionary = DB.INKS[id]
+		var n := int(P.inks.get(id, 0))
+		var r := _row(g, Icon.make("ink", id, d.col, 50), "%s x%d" % [d.name, n], d.desc, d.col if n > 0 else UI.DIM, _ink == id)
+		r.get_parent().size_flags_horizontal = SIZE_EXPAND_FILL
+		if n > 0 and _ink != id:
+			r.add_child(UI.button("Use", func():
+				_ink = id
+				_reopen(scribe), false, 80))
+		elif n == 0:
+			var cost := 180 + P.level * 16
+			var b := UI.button(str(cost), func():
+				P.gold -= cost
+				P.give_ink(id)
+				_ink = id
+				_reopen(scribe), false, 80)
+			b.disabled = P.gold < cost
+			r.add_child(b)
+	if _ink == "":
+		return
+	v.add_child(UI.label("Write in %s" % DB.INKS[_ink].name, 28, DB.INKS[_ink].col, UI.display))
+	for id in P.known():
+		var s: Dictionary = DB.SPELLS[id]
+		var now: String = P.inked.get(id, "")
+		var r := _row(v, Icon.make("sigil", id, s.color, 54), s.name, "In %s" % DB.INKS[now].name if now != "" else "Plain ink", s.color)
+		if now != _ink:
+			r.add_child(UI.button("Write", func():
+				P.inks[_ink] -= 1
+				P.inked[id] = _ink
+				Sfx.play("learn", -4.0, 1.3)
+				_reopen(scribe), true, 110))
+
+
+func outfitter() -> void:
+	var v := _stall("Sable, the outfitter", "%d gold" % P.gold, Color("ffc0d8"))
+	for id in DB.OUTFITS:
+		var d: Dictionary = DB.OUTFITS[id]
+		var have = id in P.outfits
+		var locked: bool = d.need != "" and not d.need in P.bosses
+		var r := _row(v, Icon.make("robe", id, d.col, 60, locked), d.name, "Defeat %s first" % DB.BOSSES[d.need].name if locked and not have else d.desc, d.col if not locked else UI.DIM, P.outfit == id)
+		if P.outfit == id:
+			r.add_child(UI.label("Wearing", 22, UI.GOLD))
+		elif have:
+			r.add_child(UI.button("Wear", func(): _wear(id), false, 110))
+		elif not locked:
+			var b := UI.button(str(d.cost), func():
+				P.gold -= d.cost
+				P.outfits.append(id)
+				_wear(id), P.gold >= d.cost, 110)
+			b.disabled = P.gold < d.cost
+			r.add_child(b)
+
+
+func _wear(id: String) -> void:
+	P.outfit = id
+	G.player.rig.dress(id)
+	G.player.hp = minf(G.player.hp, P.max_hp())
+	Sfx.play("open")
+	_reopen(outfitter)
+
+
+func pet_card(id: String, fresh: bool) -> void:
+	closable = false
+	_page()
+	var d: Dictionary = DB.PETS[id]
+	var v := _center(500)
+	_para(v, "The egg cracks, and out comes" if fresh else "This one knows you already", UI.DIM)
+	var ic := Icon.make("pet", id, d.col, 120)
+	ic.size_flags_horizontal = SIZE_SHRINK_CENTER
+	v.add_child(ic)
+	_title(v, d.name, d.col)
+	_para(v, d.desc if fresh else "Your %s grew to level %d." % [d.name, P.pets[id]], UI.TEXT, 25)
+	if P.pet != id and fresh:
+		v.add_child(UI.button("Walk with me", func():
+			P.pet = id
+			P.save_game()
+			G.hud.resume(), true))
+		v.add_child(UI.button("Go and stay with Wren", func(): G.hud.resume()))
+	else:
+		v.add_child(UI.button("Come along", func(): G.hud.resume(), true))
+	Sfx.play("learn", -3.0)
 
 
 func rift() -> void:

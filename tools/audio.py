@@ -1,10 +1,11 @@
-# Synthesises every sound and music loop. Run: python3 tools/audio.py  (needs ffmpeg for music)
-import os, subprocess, wave
+# Synthesises every sound and music loop. Run: python3 tools/audio.py [names]  (needs ffmpeg for music)
+import os, subprocess, sys, wave
 import numpy as np
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
 SR = 32000
 rng = np.random.default_rng(3)
+wanted = lambda name: len(sys.argv) < 2 or name in sys.argv[1:]
 
 
 def t(d): return np.arange(int(SR * d)) / SR
@@ -37,6 +38,7 @@ def verb(x, d=.6, wet=.25):
     out = np.zeros(n); out[:len(x)] = x
     return out + y / (np.abs(y).max() + 1e-9) * wet * np.abs(x).max()
 def save(name, x, vol=.8):
+    if not wanted(name): return
     x = x / (np.abs(x).max() + 1e-9) * vol
     with wave.open(f'{ROOT}/sfx/{name}.wav', 'wb') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((x * 32767).astype('<i2').tobytes())
@@ -82,6 +84,24 @@ save('warp', verb(env(sweep(200, 1400, .7, 'sin', 2.0) + bp(nz(.7), 1000, 5000) 
 save('die', verb(env(sweep(300, 50, 1.4, 'saw', .5) * .6 + sweep(150, 40, 1.4), .02, 2), 1.2, .4))
 save('step', env(lp(nz(.07), 700), .003, 45), .22)
 
+# spells from beyond the gate
+save('blink', verb(mix((env(sweep(1500, 260, .16, 'sin', .5), .002, 14), 0), (env(bp(nz(.2), 2500, 9000), .002, 20) * .6, 0), (bell(n(24), .4, 9) * .5, at(.09))), .6, .3), .7)
+save('haste', verb(mix(*[(env(sweep(500 + 160 * i, 900 + 220 * i, .12, 'tri'), .004, 16), at(i * .055)) for i in range(5)], (env(bp(nz(.5), 1500, 7000), .05, 7) * .5, 0)), .6, .25), .7)
+save('grapple', mix((env(bp(nz(.22), 700, 4500), .02, 12), 0), (env(sweep(900, 220, .18, 'tri') * .7, .002, 14), at(.05)), (env(lp(nz(.2), 900), .001, 20) * 1.6, at(.14))), .75)
+save('leap', mix((env(sweep(140, 620, .38, 'sin', .6), .01, 5), 0), (env(bp(nz(.4), 400, 2600), .05, 7) * .7, 0)), .7)
+save('recall', verb(mix((sweep(260, 1200, .5, 'sin', 2.0) * np.linspace(0, 1, at(.5)) ** 2, 0), (bell(n(19), .8, 5) * .8, at(.5)), (bell(n(12), .8, 5) * .5, at(.55))), .9, .35), .65)
+save('flight', verb(mix((env(bp(nz(1.1), 300, 2600) * (1 + .8 * np.sin(2 * np.pi * 5 * t(1.1))), .06, 2.6), 0), (env(sweep(260, 880, .8, 'tri') * .6, .05, 3), 0)), .8, .3))
+save('blades', verb(mix(*[(mix((bell(n(26 + 5 * i), .5, 9) * .6, 0), (env(bp(nz(.12), 3500, 9000), .001, 30), 0)), at(i * .09)) for i in range(3)]), .6, .3), .7)
+save('prism', verb(env(sum(np.sin(2 * np.pi * n(k) * t(1.1)) * (1 + .3 * np.sin(2 * np.pi * (5 + j) * t(1.1))) for j, k in enumerate((7, 11, 14, 18, 23))), .12, 2.0), .9, .4), .6)
+save('mirror', verb(mix(*[(bell(n(k), .9, 5) * (1 - i * .1), at(i * .07)) for i, k in enumerate((31, 26, 31, 38, 34))]), 1.0, .4), .6)
+save('venom', mix((env(lp(nz(.5), 900) * (rng.random(at(.5)) > .35), .01, 6) * 1.6, 0), *[(env(sweep(180 + 90 * i, 420 + 110 * i, .09), .004, 22) * .7, at(.08 + i * .085)) for i in range(5)]), .7)
+save('mines', mix(*[(mix((bell(n(5 + 3 * i), .25, 14) * .7, 0), (env(lp(nz(.1), 1200), .001, 34), 0)), at(i * .08)) for i in range(4)]), .7)
+save('quake', mix((env(lp(nz(1.0), 260), .004, 3.6) * 3, 0), (env(sweep(90, 30, .9), .003, 3.6) * 1.4, 0), (env(lp(nz(.3), 1200), .002, 13), at(.05))))
+save('thunderbird', verb(mix((env(sweep(700, 1700, .22, 'saw') * .5, .02, 7), 0), (env(sweep(1700, 900, .35, 'saw') * .5, .01, 6), at(.2)), (env(lp(nz(1.0), 300), .02, 3.4) * 3, at(.25)), (env(bp(nz(.4), 1500, 8000) * (rng.random(at(.4)) > .5), .001, 9), at(.25))), 1.0, .35))
+save('worldtree', verb(mix(*[(bell(n(k), 1.6, 2.4) * .7, at(i * .11)) for i, k in enumerate((-17, -10, -5, 2, 7, 11, 14, 19))], (env(lp(nz(1.2), 420), .2, 2.4) * 1.4, 0)), 1.6, .45))
+save('phoenix', verb(mix((env(sweep(420, 1500, .5, 'tri', .6), .03, 3), 0), (env(sweep(1500, 1050, .7, 'tri') * .8, .02, 3), at(.35)), (env(bp(nz(1.4), 250, 3000), .1, 2.2), 0)), 1.1, .35))
+save('blacksun', verb(mix((env(sweep(70, 34, 2.0, 'saw') * .6 + sweep(105, 50, 2.0), .5, 1.2), 0), (env(sum(np.sin(2 * np.pi * n(k) * t(2.0)) for k in (-12, -11, -5)) * .3, .6, 1.2), 0)), 1.6, .5))
+
 # ---------------------------------------------------------------- music
 def tone(f, d, kind):
     tt = t(d)
@@ -111,6 +131,7 @@ MODES = dict(maj=(0, 2, 4, 5, 7, 9, 11), dor=(0, 2, 3, 5, 7, 9, 10), min=(0, 2, 
 
 
 def song(name, root, mode, bpm, chords, lead, arp, drums, seed, bars=16, density=.5):
+    if not wanted(name): return
     r = np.random.default_rng(seed); sc = MODES[mode]
     beat = 60 / bpm; L = bars * 4 * beat; buf = np.zeros(at(L) + SR * 6)
     deg = lambda d, o=0: root * 2 ** ((sc[d % 7] + 12 * (d // 7 + o)) / 12)
@@ -155,4 +176,10 @@ song('desert', n(-20), 'phr', 96, (0, 1, 0, 6), 'flute', 'harp', 'k..tk.t.', 44,
 song('gloom', n(-22), 'min', 66, (0, 5, 3, 1), 'flute', 'bell', 'k.......', 52)
 song('battle', n(-19), 'min', 138, (0, 5, 3, 4), 'bell', 'str', 'k.s.t.skk.s.tts.', 63)
 song('boss', n(-22), 'phr', 152, (0, 1, 5, 4), 'flute', 'str', 'k.skt.skk.kst.tt', 77)
+song('sky', n(-15), 'lyd', 104, (0, 4, 1, 5), 'flute', 'harp', 's...s.s.', 88, density=.7)
+song('storm', n(-20), 'min', 118, (0, 3, 5, 4), 'str', 'harp', 'k..kt.s.', 93, density=.55)
+song('ember', n(-23), 'phr', 84, (0, 1, 3, 1), 'bell', 'harp', 'k..t..k.', 104)
+song('forge', n(-19), 'dor', 124, (0, 0, 3, 4), 'bell', 'str', 'k.t.s.t.k.tts.t.', 111, density=.6)
+song('paper', n(-14), 'maj', 80, (0, 5, 3, 4), 'harp', 'harp', '......s.', 127, density=.7)
+song('archive', n(-18), 'dor', 62, (0, 2, 5, 3), 'bell', 'bell', '', 139, density=.65)
 print('audio ok', sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(ROOT) for f in fs) // 1024, 'KB')

@@ -39,13 +39,21 @@ class Zone:
 	var fell := 0.0
 	var node: Node3D
 	var dir := Vector3.FORWARD
+	var nodes: Array = []      # extra models, freed with the zone
+	var n := 0
+	var hurt := {}
 
 var shots: Array[Shot] = []
 var zones: Array[Zone] = []
 var cds := {}
 var time_t := 0.0
 var resonant := 0
+var _last_id := ""            # for duets
+var _last_t := -9.0
 var _later: Array = []          # [time, Callable]
+var casts := 0                 # paid casts, for things that count them
+var _at = null                 # where a mirror image is casting from
+var _blinks := 0
 var _spikes: MultiMeshInstance3D
 var _spike_data: Array = []
 
@@ -70,10 +78,39 @@ func clear() -> void:
 	_later.clear()
 	for z: Zone in zones:
 		G.fx.tele_free(z.tele)
-		if z.node:
-			z.node.queue_free()
+		_drop_nodes(z)
 	zones.clear()
 	time_t = 0.0
+	_last_id = ""
+
+
+func _drop_nodes(z: Zone) -> void:
+	if is_instance_valid(z.node):
+		z.node.queue_free()
+	for n in z.nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+
+
+## Where the current cast comes from: you, or your mirror image.
+func me() -> Vector3:
+	return _at if _at != null else G.player.position
+
+
+func _more_zones(_z: Zone, _dt: float, _gy: float) -> void:
+	pass
+
+
+func _duet(_d: String, _m: float, _aim_d: Vector3) -> void:
+	pass
+
+
+func landed_flight() -> void:
+	pass
+
+
+func echo_faded() -> void:
+	pass
 
 
 func later(t: float, f: Callable) -> void:
@@ -81,12 +118,25 @@ func later(t: float, f: Callable) -> void:
 
 
 func cost(id: String) -> float:
-	if id == "ember" and P.has_relic("copper_quill"):
+	if id == "ember" and P.has_relic("copper_quill") or G.player.surge_t > 0.0:
 		return 0.0
-	return DB.SPELLS[id].mana
+	return DB.SPELLS[id].mana * (0.5 if P.inked.get(id, "") == "thrift" else 1.0)
+
+
+func cooldown(id: String) -> float:
+	var c: float = DB.SPELLS[id].cd * P.cd_mult()
+	if id in DB.GRAND and P.staff == "firstword":
+		c *= 0.5
+	if id in DB.MOVES:
+		c *= pow(0.88, P.boon("wander")) * (0.6 if P.has_relic("compass") else 1.0) * (0.5 if P.staff == "windreed" else 1.0)
+	return c * {"heavy": 1.25, "quick": 0.65}.get(P.inked.get(id, ""), 1.0)
 
 
 func ready_state(id: String) -> String:
+	if G.player.hush.has(id):
+		return "hush"
+	if id == "recall" and G.player.echo_t > 0.0:
+		return ""
 	if float(cds.get(id, 0.0)) > 0.0:
 		return "cd"
 	if G.player.mana < cost(id):
@@ -94,49 +144,159 @@ func ready_state(id: String) -> String:
 	return ""
 
 
-## Casts a drawn sigil. q is drawing quality 0..1.
-func cast(id: String, q: float, dir2: Vector2, resonance: bool, free := false) -> void:
+## Casts a drawn sigil. q is drawing quality 0..1. Free casts (echoes, mirror images) skip costs and never chain.
+func cast(id: String, q: float, dir2: Vector2, resonance: bool, free := false, scale_by := 1.0) -> void:
 	var pl := G.player
 	var s: Dictionary = DB.SPELLS[id]
 	var lv := P.spell_lv(id)
+	var ink: String = P.inked.get(id, "")
+	var grade := Recognizer.grade(q)
+	var mult: float = {"Rough": 0.65, "Good": 1.0, "Great": 1.25, "Perfect": 1.6}[grade] * scale_by
+	var twice := false
 	if not free:
+		casts += 1
 		var c := cost(id)
 		if resonance:
 			resonant += 1
 			if P.has_relic("tuningfork") and resonant % 3 == 0:
 				c = 0.0
+		if P.staff == "gearstaff" and casts % 5 == 0:
+			c = 0.0
+			mult *= 2.0
+			G.fx.number(pl.position + Vector3(0, 2.8, 0), "CLICK", Color("ffc45a"))
+		if P.has_relic("third_echo") and casts % 8 == 0:
+			c = 0.0
+			twice = true
 		pl.mana -= c
-		cds[id] = s.cd * P.cd_mult() * (0.5 if P.staff == "firstword" and id in DB.GRAND else 1.0)
+		if grade == "Perfect" and P.has_relic("prism_shard"):
+			pl.mana = minf(pl.mana + c * 0.25, P.max_mana())
+		cds[id] = cooldown(id) if pl.surge_t <= 0.0 else minf(DB.SPELLS[id].cd, 0.5)
+		if id == "blink" and lv >= 5:
+			_blinks += 1
+			if _blinks % 2 == 1:
+				cds[id] = 0.3
 		if P.staff == "voidthorn" and pl.hp > 3.0:
 			pl.hp -= 2.0
-	var grade := Recognizer.grade(q)
-	var mult: float = {"Rough": 0.65, "Good": 1.0, "Great": 1.25, "Perfect": 1.6}[grade]
+		pl.gain_surge({"Rough": 0.5, "Good": 1.5, "Great": 3.0, "Perfect": 5.0}[grade])
 	if grade == "Perfect":
-		mult *= 1.0 + P.boon("artist") * 0.2
+		mult *= (1.0 + P.boon("artist") * 0.2) * (1.3 if P.staff == "prismrod" else 1.0)
 	mult *= 1.0 + pl.chain * (0.23 if P.staff == "baton" else 0.14)
 	mult *= 1.0 + (lv - 1) * 0.16
 	mult *= P.power()
-	if P.has_relic("sunstone") and s.el == "fire":
-		mult *= 1.3
-	if P.staff == "emberwood" and s.el == "fire":
-		mult *= 1.25
+	match s.el:
+		"fire":
+			mult *= (1.0 + P.boon("pyre") * 0.12) * (1.3 if P.has_relic("sunstone") else 1.0) * {"emberwood": 1.25, "cinderbrand": 1.3}.get(P.staff, 1.0)
+		"ice":
+			mult *= 1.0 + P.boon("glacier") * 0.12
+		"storm":
+			mult *= (1.0 + P.boon("tempest") * 0.12) * (1.35 if P.has_relic("thunderheart") else 1.0)
+		"light":
+			mult *= 1.25 if P.staff == "prismrod" else 1.0
 	if P.staff == "firstword" and id in DB.GRAND:
 		mult *= 1.4
-	if pl.mask_ready:
+	if ink == "heavy":
 		mult *= 1.4
-		pl.mask_ready = false
+	if pl.buff("might"):
+		mult *= 1.35
+	if pl.surge_t > 0.0:
+		mult *= 1.25
+	if pl.swift_t > 0.0 and P.has_relic("anklet"):
+		mult *= 1.25
+	if not free and not id in DB.MOVES:
+		if pl.mask_ready:
+			mult *= 1.4
+			pl.mask_ready = false
+		if pl.flow_ready:
+			mult *= 1.5
+			pl.flow_ready = false
+		if pl.blink_up:
+			mult *= 1.3
+			pl.blink_up = false
 	if P.boon("laststand") > 0 and pl.hp < P.max_hp() * 0.3:
 		mult *= 1.0 + 0.35 * P.boon("laststand")
-	pl.rig.cast = 1.0
 	var aim := _aim(id, dir2)
-	if aim.length_squared() > 0.1:
-		pl.face = aim
-	G.fx.p(Fx.GLOW, pl.staff_node.global_position + Vector3(0, 0.8, 0), Vector3.ZERO, 1.6, 0.3, 0.3, DB.STAVES[P.staff].col)
-	G.fx.p(Fx.STAR, pl.position + Vector3(0, 1.7, 0) + pl.face * 0.4, Vector3.ZERO, 2.2, 0.4, 0.25, s.color)
-	Sfx.play({"tide": "gale", "guardian": "stone", "dragon": "meteor", "nova": "star"}.get(id, id), 0.0, 1.0 + pl.chain * 0.03)
+	if _at == null:
+		if aim.length_squared() > 0.1 and not pl.airborne():
+			pl.face = aim
+		if not free:
+			pl.rig.perform(id)
+			flourish(id, s.color, grade == "Perfect")
+	Sfx.play({"tide": "gale", "guardian": "stone", "dragon": "meteor", "nova": "star"}.get(id, id), 0.0 if not free else -7.0, 1.0 + pl.chain * 0.03)
 	call("_c_" + id, mult, q, aim, lv)
-	if not free and grade == "Perfect" and P.has_relic("firstword"):
-		later(0.28, func(): cast(id, q, dir2, false, true))
+	if free:
+		return
+	if id in DB.MOVES:
+		pl.swift_t = 3.0
+	for d in DB.DUETS:
+		if DB.DUETS[d].b == id and DB.DUETS[d].a == _last_id and G.now - _last_t < 3.0:
+			_found_duet(d)
+			_duet(d, mult * (1.0 + P.boon("duet") * 0.25) * (1.5 if P.has_relic("twin_nib") else 1.0) * (2.0 if P.staff == "quillstaff" else 1.0), aim)
+	_last_id = id
+	_last_t = G.now
+	if not id in DB.MOVES:
+		if grade == "Perfect" and P.has_relic("firstword") or twice:
+			later(0.28, func(): cast(id, q, dir2, false, true))
+		if ink == "echo":
+			later(0.5, func(): cast(id, q, dir2, false, true, 0.4))
+		if not id in ["mirror", "guardian", "ward", "time", "mend", "dragon", "blades"]:
+			for z: Zone in zones:
+				if z.kind == "mirror":
+					later(0.18, func(): _copy(z, id, q, dir2))
+
+
+## A mirror image throws its own version of the spell from where it stands.
+func _copy(z: Zone, id: String, q: float, dir2: Vector2) -> void:
+	if not z in zones:
+		return
+	_at = z.pos
+	z.node.perform(id)
+	z.node.rotation.y = atan2(G.player.face.x, G.player.face.z)
+	cast(id, q, dir2, false, true, 0.35 if P.spell_lv("mirror") < 3 else 0.5)
+	_at = null
+
+
+func _found_duet(d: String) -> void:
+	P.stats["duets"] = int(P.stats.get("duets", 0)) + 1
+	P.progress("duet", 1)
+	G.player.gain_surge(8.0)
+	var c: Color = DB.DUETS[d].color
+	G.fx.number(G.player.position + Vector3(0, 3.4, 0), DB.DUETS[d].name.to_upper(), c, 1.5)
+	G.fx.ring(G.player.position + Vector3(0, 0.5, 0), c, 0.5, 5.0, 0.45)
+	Sfx.play("learn", -7.0, 1.5)
+	if not d in P.duets:
+		P.duets.append(d)
+		G.hud.banner("New duet: %s" % DB.DUETS[d].name, DB.DUETS[d].desc, c)
+
+
+## The show around every cast: a rune circle underfoot, the sigil written in the air, light running up the staff.
+func flourish(id: String, col: Color, perfect: bool) -> void:
+	var pl := G.player
+	var big := 1.5 if id in DB.GRAND else 1.0
+	var tip := pl.rig.tip()
+	G.fx.p(Fx.GLOW, tip, Vector3.ZERO, 1.8 * big, 0.3, 0.3, DB.STAVES[P.staff].col)
+	G.fx.p(Fx.STAR, tip, Vector3.ZERO, 2.6 * big, 0.4, 0.28, col)
+	for i in 5:
+		G.fx.p(Fx.STREAK, tip, (pl.face + Vector3(randf_range(-0.8, 0.8), randf_range(-0.2, 1.0), randf_range(-0.8, 0.8))) * 7.0, 0.22, 0.02, 0.3, col, 4.0, 1.0, 1.0, 4.0)
+	if id == "ember" and not perfect:
+		return
+	var size := (3.4 if id != "ember" else 2.2) * big
+	var circle := G.fx.tele(4, pl.position, pl.face, Vector2.ONE * size, col)
+	if circle:
+		var tw := create_tween()
+		tw.tween_method(func(k: float):
+			circle.scale = Vector3(size * (0.55 + 0.45 * k), 1, size * (0.55 + 0.45 * k))
+			circle.position = Vector3(pl.position.x, 0, pl.position.z)
+			circle.material_override.set_shader_parameter("color", Color(col, 1.0 - k * k))
+			G.fx.tele_set(circle, k * 2.4), 0.0, 1.0, 0.55 * big)
+		tw.tween_callback(func(): G.fx.tele_free(circle))
+	var g := G.director._glyph(self, id, pl.position + Vector3(0, 1.5, 0) + pl.face * 0.9, 1.5 * big, col.lightened(0.35))
+	g.rotation.x = -0.75
+	var t2 := create_tween().set_parallel()
+	g.scale = Vector3.ONE * 0.4
+	t2.tween_property(g, "scale", Vector3.ONE * 1.25, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t2.tween_property(g, "position", g.position + pl.face * 1.1 + Vector3(0, 0.5, 0), 0.38)
+	t2.chain().tween_property(g, "scale", Vector3(1.9, 0.0, 1.9), 0.12)
+	t2.chain().tween_callback(g.queue_free)
 
 
 func _aim(id: String, dir2: Vector2) -> Vector3:
@@ -162,7 +322,7 @@ func _aim(id: String, dir2: Vector2) -> Vector3:
 	if best:
 		var lead := best.vel * (G.dist(best.position, pl.position) / 26.0) if id == "ember" else Vector3.ZERO
 		return G.dir_to(pl.position, best.position + lead)
-	return want if id == "ember" else pl.face
+	return want if id == "ember" and want.length_squared() > 0.1 else pl.face
 
 
 func nearest(pos: Vector3, rng := 22.0, skip := []) -> Enemy:
@@ -228,7 +388,7 @@ func _c_ember(m: float, _q: float, aim: Vector3, lv: int) -> void:
 	for i in n:
 		var a := (i - (n - 1) / 2.0) * 0.2
 		var d := aim.rotated(Vector3.UP, a)
-		shoot(G.player.position + Vector3(0, 1.2, 0) + d * 0.7, d, 27.0, 15.0 * m * (0.6 if n > 1 else 1.0), "ember",
+		shoot(me() + Vector3(0, 1.2, 0) + d * 0.7, d, 27.0, 15.0 * m * (0.6 if n > 1 else 1.0), "ember",
 			{"life": 1.0 if lv >= 2 else 0.8, "pierce": 1 if lv >= 2 else 0, "size": 1.3, "boom": 2.2 if lv >= 5 else 0.0, "homing": 3.5 if P.staff == "emberwood" else 0.0})
 
 
@@ -238,7 +398,7 @@ func _c_frost(m: float, q: float, aim: Vector3, lv: int) -> void:
 		for i in n:
 			var a := (i - (n - 1) / 2.0) * 0.11
 			var d := aim.rotated(Vector3.UP, a)
-			shoot(G.player.position + Vector3(0, 1.1, 0) + d * 0.6, d, 22.0 + randf() * 3.0, 9.0 * m, "frost", {"life": 0.62, "size": 0.75, "kind": Fx.SHARD, "bounce": 1 if lv >= 3 else 0})
+			shoot(me() + Vector3(0, 1.1, 0) + d * 0.6, d, 22.0 + randf() * 3.0, 9.0 * m, "frost", {"life": 0.62, "size": 0.75, "kind": Fx.SHARD, "bounce": 1 if lv >= 3 else 0})
 	fan.call()
 	if lv >= 5:
 		later(0.22, fan)
@@ -255,7 +415,7 @@ func _c_gale(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
 
 
 func _c_stone(m: float, _q: float, aim: Vector3, lv: int) -> void:
-	var o := G.player.position
+	var o := me()
 	for rep in (2 if lv >= 5 else 1):
 		for k in (3 if lv >= 4 else 1):
 			var d := aim.rotated(Vector3.UP, [0.0, 0.42, -0.42][k])
@@ -278,8 +438,8 @@ func _spike(p: Vector3, d: Vector3) -> void:
 func _c_storm(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
 	var bolt := func():
 		var jumps := 4 + (2 if lv >= 2 else 0) + (2 if lv >= 4 else 0) + P.boon("chain")
-		var from := G.player.position + Vector3(0, 1.9, 0)
-		var cur := nearest(G.player.position, 17.0)
+		var from := me() + Vector3(0, 1.9, 0)
+		var cur := nearest(me(), 17.0)
 		var hit := []
 		if cur == null:
 			G.fx.beam(from, from + G.player.face * 9.0, Color("ffe95c"), 0.5, 0.2, 0.7)
@@ -320,13 +480,13 @@ func _c_serpent(m: float, _q: float, aim: Vector3, lv: int) -> void:
 	var n := 3 + (1 if lv >= 2 else 0) + (2 if lv >= 4 else 0)
 	for i in n:
 		var d := aim.rotated(Vector3.UP, (i - (n - 1) / 2.0) * 0.75)
-		shoot(G.player.position + Vector3(0, 1.4, 0), d, 13.0, 20.0 * m, "serpent", {"life": 3.6, "homing": 7.0, "pierce": 1 if lv >= 3 else 0, "size": 1.25, "opts": {"heal": 1.5 if lv >= 5 else 0.0}})
+		shoot(me() + Vector3(0, 1.4, 0), d, 13.0, 20.0 * m, "serpent", {"life": 3.6, "homing": 7.0, "pierce": 1 if lv >= 3 else 0, "size": 1.25, "opts": {"heal": 1.5 if lv >= 5 else 0.0}})
 
 
 func _c_ward(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
 	var z := Zone.new()
 	z.kind = "ward"
-	z.pos = G.player.position
+	z.pos = me()
 	z.r = 3.6 if lv < 4 else 5.0
 	z.dur = 5.0 if lv < 2 else 7.0
 	z.dmg = 30.0 * m
@@ -364,7 +524,7 @@ func _meteor(p: Vector3, r: float, dmg: float, t: float, burn: bool) -> void:
 
 func _c_time(_m: float, q: float, _aim_d: Vector3, lv: int) -> void:
 	time_t = 3.4 + q * 1.2 + (1.0 if lv >= 2 else 0.0) + (1.2 if lv >= 4 else 0.0)
-	G.fx.ring(G.player.position + Vector3(0, 1, 0), Color("b9c4ff"), 1.0, 16.0, 0.7)
+	G.fx.ring(me() + Vector3(0, 1, 0), Color("b9c4ff"), 1.0, 16.0, 0.7)
 	G.hud.time_flash(time_t)
 
 
@@ -383,8 +543,8 @@ func _c_star(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
 	var n := 13 + (5 if lv >= 2 else 0) + (5 if lv >= 4 else 0)
 	for i in n:
 		later(i * 0.13, func():
-			var list := G.director.enemies.filter(func(e): return not e.dead and not e.hidden and G.dist(e.position, G.player.position) < 22.0)
-			var p := G.player.position + Vector3(randf_range(-9, 9), 0, randf_range(-11, 5))
+			var list := G.director.enemies.filter(func(e): return not e.dead and not e.hidden and G.dist(e.position, me()) < 22.0)
+			var p := me() + Vector3(randf_range(-9, 9), 0, randf_range(-11, 5))
 			if list.size() > 0 and randf() < 0.8:
 				p = list.pick_random().position + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
 			G.fx.beam(p + Vector3(5, 16, -3), p + Vector3(0, 0.5, 0), Color("fff0b0"), 0.8, 0.3)
@@ -402,7 +562,7 @@ func _c_tide(m: float, _q: float, aim: Vector3, lv: int) -> void:
 			var z := Zone.new()
 			z.kind = "tide"
 			z.dir = aim
-			z.pos = G.player.position - aim * 3.0
+			z.pos = me() - aim * 3.0
 			z.r = 6.0 if lv < 2 else 8.0
 			z.dur = 1.5
 			z.dmg = 58.0 * m
@@ -411,19 +571,32 @@ func _c_tide(m: float, _q: float, aim: Vector3, lv: int) -> void:
 
 
 func _c_guardian(m: float, _q: float, aim: Vector3, lv: int) -> void:
+	for z: Zone in zones:
+		if z.kind == "guardian":
+			z.t = maxf(z.t, z.dur - 0.4)       # the old one makes way
 	for k in (2 if lv >= 5 else 1):
 		var z := Zone.new()
 		z.kind = "guardian"
-		z.pos = G.player.position + aim.rotated(Vector3.UP, k * 1.2 - 0.6) * 2.5
-		z.dur = 13.0 if lv < 2 else 18.0
-		z.dmg = 34.0 * m * (1.0 if lv < 3 else 1.35)
-		var r := Rig.make("golem")
-		r.scale = Vector3.ONE * 0.95
-		r.set_tint(Color(1.3, 1.0, 0.6))
+		z.pos = G.world.slide(me(), me() + aim.rotated(Vector3.UP, (k * 1.4 - 0.7) if lv >= 5 else 0.35) * 3.0, 0.8)
+		z.dur = 16.0 if lv < 2 else 22.0
+		z.dmg = 38.0 * m * (1.0 if lv < 3 else 1.35)
+		z.tick = 0.9
+		z.dir = aim
+		var r := Rig.make("guardian")
+		r.scale = Vector3.ONE * 1.12
 		add_child(r)
 		z.node = r
+		z.tele = G.fx.tele(4, z.pos, Vector3.FORWARD, Vector2.ONE * 5.0, Color("ffcf6a"))
 		zones.append(z)
-		G.fx.explosion(z.pos, Color("ffcf8a"), 3.0)
+		var p := Vector3(z.pos.x, G.world.ground(z.pos.x, z.pos.z), z.pos.z)
+		r.position = p - Vector3(0, 3.6, 0)
+		G.fx.explosion(p, Color("ffcf8a"), 4.0)
+		G.fx.burst(p, Color("b8935f"), 22, 12.0, 0.6, 1.0, Fx.SHARD, 18.0, 0.0)
+		for i in 8:
+			_spike(p + Vector3(cos(i * TAU / 8), 0, sin(i * TAU / 8)) * 2.2, aim)
+		area(p, 3.4, z.dmg * 0.8, "guardian", {"push": 9.0, "stun": 0.8})
+	G.fx.add_shake(0.8)
+	Sfx.play("roar", -5.0, 0.7)
 
 
 func _c_dragon(m: float, _q: float, aim: Vector3, lv: int) -> void:
@@ -441,7 +614,7 @@ func _c_dragon(m: float, _q: float, aim: Vector3, lv: int) -> void:
 func _c_nova(m: float, _q: float, _aim_d: Vector3, lv: int) -> void:
 	var z := Zone.new()
 	z.kind = "nova"
-	z.pos = G.player.position
+	z.pos = me()
 	z.dur = 1.3 if lv < 4 else 0.7
 	z.r = 14.0 if lv < 2 else 18.0
 	z.dmg = 240.0 * m
@@ -712,32 +885,16 @@ func _zones(dt: float) -> void:
 					if s.hostile and absf(G.flat(s.pos - z.pos).dot(z.dir)) < 1.5 and absf(G.flat(s.pos - z.pos).dot(side)) < z.r:
 						s.life = 0.0
 			"guardian":
-				var foe := nearest(z.pos, 20.0)
-				var goal := foe.position if foe else G.player.position + Vector3(2, 0, 1)
-				var gap := G.dist(z.pos, goal)
-				var reach := (foe.radius if foe else 0.0) + 2.0
-				var go := G.dir_to(z.pos, goal)
-				if gap > reach:
-					z.pos = G.world.slide(z.pos, z.pos + go * 6.0 * dt, 0.8)
-				z.node.position = Vector3(z.pos.x, gy, z.pos.z)
-				var rg: Rig = z.node
-				rg.rotation.y = lerp_angle(rg.rotation.y, atan2(go.x, go.z), dt * 9.0)
-				rg.animate("biped", dt, 6.0 if gap > reach else 0.0)
-				if foe and gap <= reach + 0.4 and z.tick <= 0.0:
-					z.tick = 1.05
-					rg.attack = 1.0
-					var hitp := z.pos + go * 1.8
-					later(0.16, func():
-						G.fx.explosion(hitp, Color("ffcf8a"), 2.6)
-						Sfx.play("stone", -5.0)
-						area(hitp, 2.8, z.dmg, "guardian", {"push": 5.0, "stun": 0.8 if P.spell_lv("guardian") >= 4 else 0.0}))
+				_guardian(z, dt)
 			"dragon":
 				z.pos = G.player.position
 				var foe := nearest(z.pos, z.r + 4.0)
 				if foe:
 					z.dir = z.dir.slerp(G.dir_to(z.pos, foe.position), minf(dt * 5.0, 1.0)).normalized()
 				G.player.face = z.dir
-				G.player.rig.cast = 0.8
+				if G.player.rig.act != "thrust" or G.player.rig.act_t > 0.5:
+					G.player.rig.act = "thrust"
+					G.player.rig.act_t = 0.35
 				for i in 4:
 					var d := z.dir.rotated(Vector3.UP, randf_range(-z.q, z.q) * 0.9)
 					G.fx.p(Fx.GLOW, z.pos + Vector3(0, 1.4, 0) + d * 0.8, d * z.r * 2.2 + Vector3(0, randf_range(-0.5, 1.5), 0), 0.7, 3.0, 0.5, Color("ff7a2f") if i % 2 == 0 else Color("ffc24a"), 0.0, 1.2)
@@ -788,8 +945,59 @@ func _zones(dt: float) -> void:
 					if z.tick <= 0.0:
 						z.tick = 0.8
 						G.player.hurt(z.dmg, null, false)
+			_:
+				_more_zones(z, dt, gy)
 		if z.t >= z.dur:
 			G.fx.tele_free(z.tele)
-			if z.node:
-				z.node.queue_free()
+			_drop_nodes(z)
 			zones.erase(z)
+
+
+## The golem: climbs out of the ground, walks at monsters, slams them, and draws their anger so you don't have to.
+func _guardian(z: Zone, dt: float) -> void:
+	var rg: Rig = z.node
+	var foe := nearest(z.pos, 22.0)
+	var goal := foe.position if foe else G.player.position + Vector3(2.4, 0, 1.4)
+	var gap := G.dist(z.pos, goal)
+	var reach := (foe.radius if foe else 0.0) + 2.3
+	var go := G.dir_to(z.pos, goal)
+	var rise := smoothstep(0.0, 0.7, z.t) * (1.0 - smoothstep(z.dur - 0.6, z.dur, z.t))
+	var walking := gap > reach and z.t > 0.8 and rg.windup <= 0.0
+	if G.dist(z.pos, G.player.position) > 26.0:
+		z.pos = G.world.slide(G.player.position, G.player.position - G.player.face * 2.0, 0.8)
+		z.t = maxf(z.t, 0.1)
+	if walking:
+		z.pos = G.world.slide(z.pos, z.pos + go * (7.5 if gap > 8.0 else 5.0) * dt, 0.8)
+	var y := G.world.ground(z.pos.x, z.pos.z)
+	rg.position = Vector3(z.pos.x, y - 3.6 * (1.0 - rise), z.pos.z)
+	if gap > 0.5:
+		rg.rotation.y = lerp_angle(rg.rotation.y, atan2(go.x, go.z), minf(dt * 9.0, 1.0))
+	rg.animate("biped", dt, 5.0 if walking else 0.0)
+	if z.tele:
+		z.tele.position = Vector3(z.pos.x, 0, z.pos.z)
+		z.tele.scale = Vector3(5.0, 1, 5.0) * maxf(1.0 - z.t / z.dur, 0.25)     # its time running out
+		G.fx.tele_set(z.tele, G.now * 0.7)
+	if walking:
+		z.fell += dt
+		if z.fell > 0.42:
+			z.fell = 0.0
+			G.fx.ribbon_dust(z.pos + Vector3(0, y, 0))
+			G.fx.add_shake(0.10)
+	if rg.windup > 0.0:
+		rg.windup += dt * 2.6
+		if rg.windup >= 1.0:
+			rg.windup = 0.0
+			rg.attack = 1.0
+			var p := z.pos + Vector3(sin(rg.rotation.y), 0, cos(rg.rotation.y)) * 2.0
+			p.y = y
+			G.fx.explosion(p, Color("ffcf8a"), 3.4)
+			G.fx.burst(p, Color("c9a87c"), 12, 9.0, 0.45, 0.7, Fx.SHARD, 16.0, 0.0)
+			for i in 6:
+				_spike(p + Vector3(cos(i * TAU / 6 + z.n), 0, sin(i * TAU / 6 + z.n)) * 1.9, go)
+			G.fx.add_shake(0.35)
+			Sfx.play("stone", -3.0, 0.8)
+			z.n += 1
+			area(p, 3.5, z.dmg, "guardian", {"push": 6.0, "stun": 0.8 if P.spell_lv("guardian") >= 4 else 0.25})
+	elif foe and gap <= reach + 0.5 and z.tick <= 0.0 and z.t > 0.8:
+		z.tick = 1.15
+		rg.windup = 0.01

@@ -70,7 +70,7 @@ func _ready() -> void:
 	load_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	load_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	cover.add_child(load_label)
-	map_tex = load("res://assets/map.png")
+	new_map()
 	_fps_show = OS.has_feature("web") and str(JavaScriptBridge.eval("location.hash")) == "#fps"
 	if _fps_show:
 		get_tree().create_timer(1.0).timeout.connect(_report)
@@ -93,6 +93,18 @@ func _report() -> void:
 	if G.player:
 		JavaScriptBridge.eval("window.swStat=" + JSON.stringify({"fps": G.main.fps, "q": G.main.quality, "scale": G.main._scale_3d, "state": G.main.state, "x": G.player.position.x, "z": G.player.position.z,
 			"hp": G.player.hp, "tut": P.tutorial, "casts": P.stats.casts, "kills": P.stats.kills, "foes": G.director.enemies.size(), "size": [S.x, S.y], "level": P.level}), true)
+
+
+func new_map() -> void:
+	map_tex = load("res://assets/map%s.png" % (str(P.world) if G.world and G.world.wid > 0 else ""))
+
+
+func surge_ready() -> void:
+	toast("Surge is ready", UI.GOLD)
+
+
+func pet_card(id: String, fresh: bool) -> void:
+	_later_menu(func(): menus.pet_card(id, fresh))
 
 
 func loaded() -> void:
@@ -233,6 +245,14 @@ func _dash_c() -> Vector2:
 	return Vector2(S.x - 104, S.y - 92)
 
 
+func _surge_c() -> Vector2:
+	return Vector2(S.x - 104, S.y - 206)
+
+
+func _potion_c() -> Vector2:
+	return Vector2(S.x - 104, S.y - 298)
+
+
 func _map_c() -> Vector2:
 	return Vector2(S.x - 104, 94)
 
@@ -243,11 +263,11 @@ func _book_c() -> Vector2:
 
 func _action_rect() -> Rect2:
 	var w := maxf(UI.heavy.get_string_size(G.director.action.get("text", ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 56, 190)
-	return Rect2(S.x * 0.5 - w / 2, S.y - (190 if P.spells.size() > 9 else 142), w, 62)
+	return Rect2(S.x * 0.5 - w / 2, S.y - (190 if P.deck.size() > 9 else 142), w, 62)
 
 
 func _strip() -> Array:
-	var kn := P.known()
+	var kn: Array = P.deck
 	var x0 := S.x * 0.35
 	var x1 := S.x - 190
 	var rows := 2 if kn.size() > 9 else 1
@@ -308,6 +328,12 @@ func _input(e: InputEvent) -> void:
 func _down(id: int, p: Vector2) -> void:
 	if p.distance_to(_dash_c()) < 62:
 		G.player.dash()
+		return
+	if p.distance_to(_surge_c()) < 46 and G.player.surge >= 100.0:
+		G.player.start_surge()
+		return
+	if p.distance_to(_potion_c()) < 38 and int(P.potions.get(P.belt, 0)) > 0:
+		G.player.drink()
 		return
 	if p.distance_to(_map_c()) < 74:
 		open("map")
@@ -385,6 +411,10 @@ func _key(e: InputEventKey) -> void:
 			G.player.dash()
 		elif k == KEY_F:
 			G.player.try_parry()
+		elif k == KEY_R:
+			G.player.start_surge()
+		elif k == KEY_Q:
+			G.player.drink()
 		elif k == KEY_E and not G.director.action.is_empty():
 			var f: Callable = G.director.action.f
 			f.call()
@@ -500,6 +530,10 @@ func _paint_world(ci: Control) -> void:
 			if e.hp < e.max_hp or e.elite:
 				var w := 74.0 if e.elite else 46.0
 				_bar(ci, Rect2(p.x - w / 2, p.y, w, 7 if e.elite else 5), e.hp / e.max_hp, Color("ff6b5e").lerp(Color.WHITE, e.heat * 0.7))
+			if e.shell > 0.0:
+				_bar(ci, Rect2(p.x - 37, p.y - 5, 74, 4), e.shell / (e.max_hp * 0.35), Color("b9c4ff"))
+			if e.poise > 1.0 or e.broken_t > 0.0:
+				_bar(ci, Rect2(p.x - 30, p.y + 9, 60, 4), 1.0 if e.broken_t > 0.0 else e.poise / e.poise_max, Color("ffe27a") if e.broken_t <= 0.0 or fmod(G.now, 0.2) < 0.1 else Color.WHITE)
 			if e.elite:
 				_t(ci, p + Vector2(0, -6), "%s %s" % [DB.AFFIXES[e.affix].name, e.def.name], 19, DB.AFFIXES[e.affix].col)
 			elif e.level > P.level + 4:
@@ -567,7 +601,20 @@ func goal() -> Vector3:
 	if not G.director.event.is_empty() and G.director.event.k in ["race", "imp", "starfall", "merchant", "tear"]:
 		return G.director.event.pos
 	var o := P.objective()
-	var q := G.world.poi(o.kind, o.key)
+	if o.is_empty():
+		return Vector3.INF
+	if o.w != G.world.wid:
+		o = {"kind": "gate" if G.world.wid == 0 else "skygate", "key": ""}
+	var q := {}
+	if o.kind == "beacon":
+		var bd := 1e9
+		for b: Dictionary in G.world.pois:
+			var d := Vector2(b.x - G.player.position.x, b.z - G.player.position.z).length()
+			if b.kind == "beacon" and b.region == o.key and not G.director.beacon_key(b) in P.beacons and d < bd:
+				bd = d
+				q = b
+	else:
+		q = G.world.poi(o.kind, o.key)
 	return Vector3(q.x, 0, q.z) if not q.is_empty() else Vector3.INF
 
 
@@ -589,8 +636,19 @@ func _paint_status(ci: Control) -> void:
 	_t(ci, Vector2(x + 20, 91), G.fmt(P.gold), 21, UI.TEXT, null, false)
 	ci.draw_colored_polygon(PackedVector2Array([Vector2(x + 97, 75), Vector2(x + 105, 84), Vector2(x + 97, 93), Vector2(x + 89, 84)]), UI.BLUE)
 	_t(ci, Vector2(x + 112, 91), G.fmt(P.essence), 21, UI.TEXT, null, false)
-	if pl.shield > 0:
-		_t(ci, Vector2(x + 180, 91), "Shielded", 19, Color("ff9dbb"), null, false)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(x + 183, 92), Vector2(x + 174, 82), Vector2(x + 183, 73), Vector2(x + 192, 82)]), Color("8df05a"))
+	_t(ci, Vector2(x + 198, 91), str(P.herbs), 21, UI.TEXT, null, false)
+	# what is working on you right now
+	var bx := mx + 12
+	for b in [["Shield", Color("ff9dbb"), 1.0 if pl.shield > 0 else 0.0, 1.0], ["Flow", Color("b6f5ff"), 1.0 if pl.flow_ready else 0.0, 1.0], ["Haste", Color("fff27a"), pl.haste_t, 10.0], ["Wings", Color("ffb05a"), pl.fly_t, 8.0],
+			["Echo", Color("b9a4ff"), pl.echo_t, 14.0], ["Rebirth", Color("ff9a3d"), pl.reborn_t, 40.0]] + pl.buffs.keys().map(func(k): return [DB.POTIONS[k].name.get_slice(" ", 0), DB.POTIONS[k].col, pl.buffs[k], DB.POTIONS[k].dur]):
+		if b[2] <= 0.0:
+			continue
+		var w := UI.body.get_string_size(b[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 18
+		ci.draw_rect(Rect2(bx, 104, w, 24), Color(UI.INK, 0.75))
+		ci.draw_rect(Rect2(bx, 126, w * clampf(b[2] / b[3], 0.0, 1.0), 3), b[1])
+		_t(ci, Vector2(bx + 9, 122), b[0], 19, b[1], UI.body, false, 0)
+		bx += w + 6
 	# minimap
 	var c := _map_c()
 	ci.draw_circle(c, 74, Color(UI.INK, 0.9))
@@ -636,11 +694,17 @@ func _paint_status(ci: Control) -> void:
 		var r := Rect2(S.x / 2 - w / 2, 44, w, 16)
 		_t(ci, Vector2(S.x / 2, 34), bs.def.name, 27, UI.TEXT, UI.display)
 		_bar(ci, r, bs.hp / bs.max_hp, bs.def.col.lerp(Color.WHITE, bs.heat * 0.5))
-		var parts := 5 if bs.bid == "unspoken" else 3
+		var parts: int = bs.def.get("phases", 3)
 		for i in range(1, parts):
 			ci.draw_rect(Rect2(r.position.x + w * i / parts - 1.5, r.position.y, 3, r.size.y), UI.INK)
-		if not bs.locks.is_empty():
+		if bs.locks.is_empty():
+			_bar(ci, Rect2(r.position.x, 64, w, 5), 1.0 if bs.broken_t > 0.0 else bs.poise / bs.poise_max, Color("ffe27a") if bs.broken_t <= 0.0 else Color.WHITE)
+		else:
 			_bar(ci, Rect2(r.position.x, 66, w, 6), bs.seal_t / (9.0 + bs.lock_max * 2.6), Color("ffe27a"))
+	elif not G.director.trial_b.is_empty():
+		_t(ci, Vector2(S.x / 2, 38), "Hold the beacon", 26, UI.GOLD, UI.display)
+		for i in 3:
+			ci.draw_circle(Vector2(S.x / 2 - 24 + i * 24, 58), 7, UI.GOLD if i < G.director.trial_b.wave else Color(UI.INK, 0.8))
 	elif not G.director.event.is_empty():
 		var ev: Dictionary = G.director.event
 		_t(ci, Vector2(S.x / 2, 38), ev.text, 24, ev.col)
@@ -659,7 +723,10 @@ func _paint_status(ci: Control) -> void:
 		_t(ci, Vector2(S.x / 2, 149), tx, 27, UI.TEXT, null, true, 0)
 		_paint_lesson(ci)
 	else:
-		_t(ci, Vector2(S.x / 2, 38), P.objective().text, 22, UI.GOLD)
+		var o2 := P.objective()
+		_t(ci, Vector2(S.x / 2, 38), o2.text, 22, UI.GOLD)
+		if o2.w != G.world.wid:
+			_t(ci, Vector2(S.x / 2, 62), "Through the gate, in %s" % DB.WORLDS[o2.w].name, 19, UI.DIM)
 	if time_fx > 0.0:
 		ci.draw_rect(Rect2(0, S.y - 5, S.x * time_fx / time_max, 5), Color("b9c4ff"))
 		ci.draw_rect(Rect2(Vector2.ZERO, S), Color(0.45, 0.5, 1.0, 0.10))
@@ -686,7 +753,7 @@ func _paint_lesson(ci: Control) -> void:
 
 func _news() -> bool:
 	for id in P.spells:
-		if P.spell_lv(id) < 5 and P.essence >= DB.upgrade_cost(P.spell_lv(id)):
+		if int(P.spells[id].lv) < P.spell_cap() and P.essence >= DB.upgrade_cost(int(P.spells[id].lv)):
 			return true
 	return false
 
@@ -715,7 +782,15 @@ func _poi_dot(ci: Control, q: Dictionary, p: Vector2, r: float) -> void:
 					ci.draw_circle(p + Vector2.from_angle(i * PI / 2) * r * 0.8, r * 0.4, Color("8ff2ff"))
 		"camp":
 			ci.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, r * 0.7), p + Vector2(-r, r * 0.7)]), Color("c86a4a"))
-		"smith", "keeper", "board", "gate":
+		"beacon":
+			var on := G.director.beacon_key(q) in P.beacons
+			ci.draw_circle(p, r + 2, UI.INK)
+			ci.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r * 0.75, r * 0.7), p + Vector2(-r * 0.75, r * 0.7)]), UI.GOLD if on else Color(0.75, 0.55, 0.45))
+		"nest":
+			if not q.id in P.nests:
+				ci.draw_circle(p, r + 1, UI.INK)
+				ci.draw_circle(p, r * 0.75, Color("d8ffb0"))
+		"smith", "keeper", "board", "gate", "skygate", "brewer", "tamer", "scribe", "outfitter":
 			ci.draw_circle(p, r * 0.8, UI.INK)
 			ci.draw_circle(p, r * 0.55, UI.TEXT)
 
@@ -730,13 +805,23 @@ func _paint_strip(ci: Control) -> void:
 		ci.draw_circle(c, r, Color(UI.INK, 0.8))
 		var cd: float = G.spells.cds.get(id, 0.0)
 		if cd > 0.0:
-			var full: float = maxf(d.cd * P.cd_mult(), 0.01)
+			var full: float = maxf(G.spells.cooldown(id), 0.01)
 			ci.draw_arc(c, r - 2, -PI / 2, -PI / 2 + TAU * (1.0 - cd / full), 28, Color(d.color, 0.6), 3.0, true)
 		elif st == "":
 			ci.draw_arc(c, r - 1, 0, TAU, 28, d.color, 2.5, true)
 		UI.sigil(ci, id, c, r * 0.52, d.color if st == "" else Color(0.55, 0.62, 0.64, 0.7), 3.0)
-		if cd > 1.0:
+		if P.inked.has(id):
+			ci.draw_circle(c + Vector2(r * 0.72, -r * 0.72), 5.0, DB.INKS[P.inked[id]].col)
+		if st == "hush":
+			ci.draw_line(c - Vector2(r, r) * 0.6, c + Vector2(r, r) * 0.6, UI.BAD, 4.0, true)
+		elif id == "recall" and G.player.echo_t > 0.0:
+			ci.draw_arc(c, r + 1.0 + sin(G.now * 8.0) * 2.0, 0, TAU, 28, Color.WHITE, 3.0, true)
+		elif cd > 1.0:
 			_t(ci, c + Vector2(0, 8), str(ceili(cd)), 23, Color.WHITE)
+		# the other half of a duet lights up while there is still time
+		for du in DB.DUETS:
+			if DB.DUETS[du].b == id and DB.DUETS[du].a == G.spells._last_id and G.now - G.spells._last_t < 3.0 and st == "":
+				ci.draw_arc(c, r + 4.0, -PI / 2, -PI / 2 + TAU * (1.0 - (G.now - G.spells._last_t) / 3.0), 30, DB.DUETS[du].color, 4.0, true)
 
 
 func _paint_controls(ci: Control) -> void:
@@ -758,6 +843,27 @@ func _paint_controls(ci: Control) -> void:
 		ci.draw_polyline(PackedVector2Array([Vector2(x - 5, d.y - 13), Vector2(x + 7, d.y), Vector2(x - 5, d.y + 13)]), Color(Color("b6f5c9") if ok else Color(0.6, 0.65, 0.65), 0.45 + i * 0.27), 5.0, true)
 	if P.dash_charges() > 1:
 		_t(ci, d + Vector2(34, -28), str(G.player.dash_n), 24, UI.TEXT)
+	if P.level >= 3:
+		var u := _surge_c()
+		var k := G.player.surge / 100.0
+		var full := k >= 1.0
+		var pulse := 1.0 + (sin(G.now * 7.0) * 0.06 if full else 0.0)
+		ci.draw_circle(u, 38 * pulse, Color(UI.INK, 0.72) if not full else Color(UI.GOLD, 0.9))
+		ci.draw_arc(u, 36 * pulse, -PI / 2, -PI / 2 + TAU * k, 40, UI.GOLD if not full else Color.WHITE, 5.0, true)
+		var bolt := PackedVector2Array()
+		for q in [Vector2(3, -20), Vector2(-12, 3), Vector2(-2, 3), Vector2(-4, 20), Vector2(12, -4), Vector2(2, -4)]:
+			bolt.append(u + q * pulse)
+		ci.draw_colored_polygon(bolt, UI.INK if full else Color(UI.GOLD, 0.35 + 0.4 * k))
+	var held := int(P.potions.get(P.belt, 0))
+	if held > 0:
+		var u := _potion_c()
+		var pc: Color = DB.POTIONS[P.belt].col
+		ci.draw_circle(u, 32, Color(UI.INK, 0.72))
+		ci.draw_circle(u + Vector2(0, 5), 13, pc)
+		ci.draw_rect(Rect2(u.x - 5, u.y - 18, 10, 14), pc)
+		ci.draw_rect(Rect2(u.x - 7, u.y - 21, 14, 5), Color("d9b98a"))
+		ci.draw_circle(u + Vector2(-4, 1), 3.5, Color(1, 1, 1, 0.7))
+		_t(ci, u + Vector2(24, 24), str(held), 21, UI.TEXT)
 	if not G.director.action.is_empty():
 		var r := _action_rect()
 		ci.draw_style_box(UI.box(UI.GOLD, Color.WHITE, 14, 0), r)
@@ -810,4 +916,4 @@ func _paint_messages(ci: Control) -> void:
 	for i in toasts.size():
 		var t: Array = toasts[i]
 		var a := clampf((3.4 - t[2]) * 2.0, 0, 1) * clampf(t[2] * 6.0, 0, 1)
-		_t(ci, Vector2(S.x / 2, S.y - (222 if P.spells.size() > 9 else 170) - (toasts.size() - 1 - i) * 32), t[0], 25, Color(t[1], a))
+		_t(ci, Vector2(S.x / 2, S.y - (222 if P.deck.size() > 9 else 170) - (toasts.size() - 1 - i) * 32), t[0], 25, Color(t[1], a))

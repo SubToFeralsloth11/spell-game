@@ -1,40 +1,11 @@
 # Bakes the island: heights, colours, regions, props and points of interest.
 # Run: python3 tools/world.py   (writes data/world.bin and data/world.json)
-import json, math, os
+import math, os, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from terrain import *
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 rng = np.random.default_rng(7117)
-N = 385           # texels per side
-CELL = 2.0        # metres per texel
-HALF = (N - 1) * CELL / 2   # 384 m
-ax = np.arange(N) * CELL - HALF
-X, Z = np.meshgrid(ax, ax)  # [z][x]
-
-
-def noise(freq, seed, octaves=4, gain=.5):
-    r = np.random.default_rng(seed)
-    out = np.zeros_like(X)
-    amp, tot = 1.0, 0.0
-    for o in range(octaves):
-        f = freq * 2 ** o
-        g = r.uniform(-1, 1, (256, 256))
-        u, v = (X + 5000) * f, (Z + 5000) * f
-        iu, iv = np.floor(u).astype(int), np.floor(v).astype(int)
-        fu, fv = u - iu, v - iv
-        fu, fv = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv)
-        a, b = g[iv % 256, iu % 256], g[iv % 256, (iu + 1) % 256]
-        c, d = g[(iv + 1) % 256, iu % 256], g[(iv + 1) % 256, (iu + 1) % 256]
-        out += amp * ((a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv)
-        tot += amp
-        amp *= gain
-    return out / tot
-
-
-def smooth(a, b, x):
-    t = np.clip((x - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
 
 # ---- regions: 0 meadow, 1 mire (W), 2 frost (N), 3 desert (E), 4 gloom (S)
 wx, wz = X + noise(.012, 1) * 60, Z + noise(.012, 2) * 60
@@ -125,6 +96,14 @@ for reg in range(5):
     for k in range(5 if reg == 0 else 8):
         poi('chest', *free_spot(reg, 3, lo, hi, 16), reg, 3)
 
+# Later additions go last, so the ids in old saves keep pointing at the same places.
+for kind, x, z in (('brewer', -8, 3.5), ('tamer', -6, 9), ('scribe', 9, 7.8), ('outfitter', -14, -4.5)):
+    poi(kind, x, z, 0, 2)
+for reg, sp in enumerate(('blink', 'haste', 'grapple', 'leap', 'recall')):
+    lo, hi = (40, 108) if reg == 0 else (150, 300)
+    poi('shrine', *free_spot(reg, 6, lo, hi, 20), reg, 6, spell=sp)
+    poi('nest', *free_spot(reg, 4, lo, hi, 14), reg, 4)
+
 # Flatten the ground under each point of interest.
 ARENA_D = np.hypot(X - ARENA[0], Z - ARENA[1])
 h = np.where(ARENA_D < 60, -7 + 10 * (1 - smooth(34, 46, ARENA_D)), h)
@@ -153,15 +132,11 @@ def seg(a, b, width=2.2):
 P = lambda kind, reg, n=0: [(p['x'], p['z']) for p in pois if p['kind'] == kind and p['region'] == reg][n]
 seg((0, 0), P('boss', 0)); seg((0, 0), (52, 62)); seg((0, 0), (17, 9)); seg((0, 0), (-66, -52)); seg((0, 0), (72, -48))
 for reg in range(1, 5):
-    a, b, c = P('waystone', reg, 0), P('waystone', reg, 1), P('boss', reg)
-    seg((0, 0), a); seg(a, b); seg(b, c); seg(a, P('shrine', reg, 0)); seg(b, P('shrine', reg, 1))
+    a, b, lair = P('waystone', reg, 0), P('waystone', reg, 1), P('boss', reg)
+    seg((0, 0), a); seg(a, b); seg(b, lair); seg(a, P('shrine', reg, 0)); seg(b, P('shrine', reg, 1))
 path *= (h > .3)
 
 # ---- colours
-def c(hx):
-    return np.array([int(hx[i:i + 2], 16) for i in (0, 2, 4)], float) / 255
-
-
 pal = [('6fae45', '8cc152', '558f3a'), ('6d7f45', '7f8a4e', '4c6641'), ('e6f1f7', 'f7fcff', 'b9d3e2'), ('e8bd78', 'f2cf8f', 'd19a58'), ('5a4a70', '6c5a80', '44375c')]
 m1, m2 = noise(.05, 11, 3) * .5 + .5, noise(.11, 12, 2) * .5 + .5
 col = np.zeros(X.shape + (3,))
@@ -249,30 +224,8 @@ for p in pois:
             a = k * 2.1 + rng.uniform(0, 1)
             props.append((T('tent'), p['x'] + math.cos(a) * 7, p['z'] + math.sin(a) * 7, math.atan2(-math.cos(a), -math.sin(a)), .8))
 
-os.makedirs(os.path.join(ROOT, 'data'), exist_ok=True)
-with open(os.path.join(ROOT, 'data', 'world.bin'), 'wb') as f:
-    f.write(h.astype('<f4').tobytes())
-    f.write(rgba.tobytes())
-    f.write(region.tobytes())
-    f.write(np.array(props, '<f4').tobytes())
-json.dump(dict(n=N, cell=CELL, half=HALF, types=TYPES, props=len(props), pois=pois), open(os.path.join(ROOT, 'data', 'world.json'), 'w'))
-
-# Minimap picture, shaded.
-light = np.clip(.8 + (gx * -.35 + gz * -.35), .45, 1.2)[..., None]
-mp = col * light
-sea = (h < 0)[..., None]
-mp = np.where(sea, c('2f6f8f') * (1 + np.clip(h, -6, 0)[..., None] * .06), mp)
-trees = np.zeros(h.shape, bool)
-for t, x, z, a, s in props:
-    if TYPES[int(t)] in ('oak', 'birch', 'pine', 'willow', 'gloomtree'):
-        trees[int(round((z + HALF) / CELL)), int(round((x + HALF) / CELL))] = True
-mp = np.where(trees[..., None], mp * .72, mp)
-raw = np.dstack([np.clip(mp, 0, 1), np.ones(h.shape)])
-raw = (raw * 255).astype(np.uint8)
-import zlib, struct as st
-def chunk(t, d): return st.pack('>I', len(d)) + t + d + st.pack('>I', zlib.crc32(t + d))
-png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', st.pack('>IIBBBBB', N, N, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(b'\0' + raw[y].tobytes() for y in range(N)), 9)) + chunk(b'IEND', b'')
-open(os.path.join(ROOT, 'assets', 'map.png'), 'wb').write(png)
+write('world', h, rgba, region, props, TYPES, pois)
+minimap('assets/map.png', h, col, props, TYPES, ('oak', 'birch', 'pine', 'willow', 'gloomtree'), '2f6f8f')
 D = 256
 yy, xx = np.meshgrid(np.arange(D), np.arange(D), indexing='ij')
 def tile(cells, seed, octaves=3):
@@ -284,5 +237,5 @@ def tile(cells, seed, octaves=3):
         out += amp * ((g[iv % k, iu % k] * (1 - fu) + g[iv % k, (iu + 1) % k] * fu) * (1 - fv) + (g[(iv + 1) % k, iu % k] * (1 - fu) + g[(iv + 1) % k, (iu + 1) % k] * fu) * fv); amp *= .5
     return (out - out.min()) / (out.max() - out.min())
 det = (np.dstack([tile(5, 1), tile(24, 2, 2), tile(9, 3)]) * 255).astype(np.uint8)
-open(os.path.join(ROOT, 'assets', 'detail.png'), 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', st.pack('>IIBBBBB', D, D, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(b'\0' + det[y].tobytes() for y in range(D)), 9)) + chunk(b'IEND', b''))
+png('assets/detail.png', det)
 print('props', len(props), 'pois', len(pois), 'regions', [int((region == i).sum()) for i in range(5)], 'h', h.min(), h.max(), 'maxslope', slope.max())
