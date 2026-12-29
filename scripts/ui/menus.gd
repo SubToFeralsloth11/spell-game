@@ -2,7 +2,7 @@ class_name Menus
 extends Control
 ## Every full-screen page: title, book, map, smith, shop, level-up, gate, Rift, results.
 
-const NEWS := 1                # bump when there is a new page for returning players
+const NEWS := 2                # bump when there is a new page for returning players
 
 var closable := true
 var _root: Control
@@ -576,6 +576,16 @@ func _tab_settings(p: Control) -> void:
 			P.settings.shake = o[1]
 			P.save_game()
 			book("settings"), P.settings.shake == o[1], 118))
+	var h4 := UI.hbox()
+	v.add_child(h4)
+	var l4 := UI.label("Cutscenes", 25)
+	l4.custom_minimum_size.x = 150
+	h4.add_child(l4)
+	for o in [["On", true], ["Off", false]]:
+		h4.add_child(UI.button(o[0], func():
+			P.settings.cutscenes = o[1]
+			P.save_game()
+			book("settings"), P.settings.cutscenes == o[1], 118))
 	if G.director.rift_on:
 		v.add_child(UI.button("Leave the Rift", func():
 			G.hud.resume()
@@ -666,7 +676,9 @@ func news() -> void:
 	_page()
 	var v := _center(860)
 	_title(v, "The island has changed", UI.GOLD, 42)
-	for l in ["Arcana: every 5 levels, pick a power that changes the rules. Yours are waiting.",
+	for l in ["Rulers now arrive, and fall, in style. New staves, spells and worlds get their moment too. Tap to skip, or turn cutscenes off in Settings.",
+			"The home island's monsters, its rulers and every staff have been sculpted anew.",
+			"Arcana: every 5 levels, pick a power that changes the rules. Yours are waiting.",
 			"Spell forms: eleven spells can now be cast two other ways. Look in the book.",
 			"The Rift has doors, new rooms, and blessings that stack until you leave.",
 			"Omens change the whole world for a while. New events, a rival, and whatever kills you will be back.",
@@ -795,9 +807,13 @@ func smith() -> void:
 		elif have:
 			b = UI.button("Hold", func(): _buy(0, func(): P.staff = id), false, 124)
 		elif not locked:
-			b = UI.button("Buy\n%d" % d.cost, func(): _buy(d.cost, func():
+			b = UI.button("Buy\n%d" % d.cost, func():
+				P.gold -= d.cost
 				P.staves[id] = 1
-				P.staff = id), P.gold >= d.cost, 124)
+				P.staff = id
+				P.save_game()
+				G.hud.resume()
+				G.cinema.new_staff(id, func(): G.hud.open("smith")), P.gold >= d.cost, 124)
 			b.disabled = P.gold < d.cost
 		if b:
 			b.add_theme_font_size_override("font_size", 20)
@@ -1117,7 +1133,10 @@ func outfitter() -> void:
 			var b := UI.button(str(d.cost), func():
 				P.gold -= d.cost
 				P.outfits.append(id)
-				_wear(id), P.gold >= d.cost, 110)
+				P.outfit = id
+				P.save_game()
+				G.hud.resume()
+				G.cinema.new_outfit(id, func(): G.hud.open("outfitter")), P.gold >= d.cost, 110)
 			b.disabled = P.gold < d.cost
 			r.add_child(b)
 
@@ -1250,7 +1269,10 @@ func trial_end(id: String, ok: bool, stars: int, isnew: bool) -> void:
 			v.add_child(UI.button("Open the book", func():
 				G.hud.end_trial()
 				G.hud.open("spells")))
-		v.add_child(UI.button("Take it with you", func(): G.hud.end_trial(), true))
+		v.add_child(UI.button("Take it with you", func():
+			G.hud.end_trial()
+			if isnew:
+				G.cinema.new_spell(id), true))
 	else:
 		_title(v, "The shrine goes quiet", UI.TEXT, 38)
 		_para(v, "Nothing lost. It will wait as long as you need.")

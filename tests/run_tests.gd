@@ -248,6 +248,8 @@ func _run() -> void:
 		ok(G.director.boss == null and b in P.bosses, "%s can be beaten (%d seals, %d steps)" % [b, seals, guard])
 		ok(seals >= 2, "%s seals itself between phases" % b)
 	ok(P.relics.size() >= 6, "bosses give relics")
+	lap("cutscenes")
+	scenes()
 	lap("worlds()")
 	worlds()
 	lap("Rift")
@@ -397,6 +399,7 @@ func quiet_field() -> void:
 	calm_menus()
 	G.main.state = "play"
 	G.main.warp(Vector3(-40, 0, 60))
+	G.player.alive = true
 	G.player.refill()
 	G.player.inv = 0.0
 	G.player.surge = 0.0
@@ -810,6 +813,94 @@ func variety() -> void:
 	P.nightmares = {"bramblemaw": 2}
 	P.forms = {"ember": "lance"}
 	quiet_field()
+
+
+## Runs a cutscene to its end, or skips it partway, and checks the game is handed back in one piece.
+func watch(what: String, begin: Callable, skip := false) -> void:
+	calm_menus()
+	G.main.state = "play"
+	G.player.alive = true
+	var done := [0]
+	begin.call(func(): done[0] += 1)
+	ok(G.cinema.on and G.main.state == "cine", "%s starts" % what)
+	var frames := 0
+	while G.cinema.on and frames < 700:
+		frames += 1
+		G.main._process(0.033)
+		if skip and G.cinema.t > 1.4: G.cinema.skip()
+	var how := "skipped" if skip else "watched"
+	ok(not G.cinema.on and frames < 700, "%s ends when %s" % [what, how])
+	ok(done[0] == 1, "%s hands over exactly once when %s (%d)" % [what, how, done[0]])
+	ok(G.main.state in ["play", "menu"] and G.main.cam.fov == 46.0 and G.cinema._props.is_empty(), "%s puts everything back when %s" % [what, how])
+	ok(G.player.rig.staff.visible and G.world.walkable(G.player.position.x, G.player.position.z), "the wizard is whole after %s" % what)
+	calm_menus()
+	step(3)
+
+
+func scenes() -> void:
+	G.cinema.live = true
+	for b in DB.BOSSES:
+		G.director.reset()
+		G.spells.clear()
+		calm_menus()
+		G.main.state = "play"
+		G.main.cross(DB.world_of(DB.BOSSES[b].region))
+		var q: Dictionary = G.world.poi("arena") if b == "unspoken" else G.world.poi("boss", b)
+		for skip in [false, true]:
+			G.main.warp(Vector3(q.x, 0, q.z + 9))
+			P.seen.erase("intro_" + b)
+			watch("%s arriving" % b, func(f):
+				G.director.start_boss(b, q)
+				G.cinema._o.after = f, skip)
+			var bs = G.director.boss
+			ok(is_instance_valid(bs) and bs.rig.position.length() < 0.01 and G.dist(bs.position, Vector3(q.x, 0, q.z)) < 3.0, "%s is on its mark" % b)
+			G.director.enemies.erase(bs)
+			G.director.boss = null
+			watch("%s falling" % b, func(f): G.cinema.boss_down(bs, not skip, f), skip)
+			ok(not is_instance_valid(bs) or bs.is_queued_for_deletion(), "%s is gone" % b)
+	G.director.reset()
+	calm_menus()
+	G.main.state = "play"
+	G.main.cross(0)
+	var s: Dictionary = G.world.poi("smith")
+	for skip in [false, true]:
+		for id in DB.STAVES:
+			if skip and id != "oak": continue
+			G.main.warp(Vector3(s.x, 0, s.z + 3))
+			step(8)
+			P.staff = id
+			P.staves[id] = 1
+			watch("forging %s" % id, func(f): G.cinema.new_staff(id, f), skip)
+		G.main.warp(Vector3(-40, 0, 60))
+		for id in ["nova", "frost"]:
+			watch("learning %s" % id, func(f):
+				G.cinema.new_spell(id)
+				G.cinema._o.after = f, skip)
+		watch("a new outfit", func(f): G.cinema.new_outfit("greenward", f), skip)
+		watch("a hatching", func(f): G.cinema.hatch(G.player.position + Vector3(-2, 0, 0), "fam_fox", f), skip)
+		watch("the opening", func(f):
+			G.cinema.opening()
+			G.cinema._o.after = f, skip)
+		watch("an ending", func(f): G.cinema.epilogue("author", f), skip)
+		for w in [1, 2, 3, 0]:
+			G.main.cross(w)
+			watch("arriving in %s" % DB.WORLDS[w].name, func(f):
+				G.cinema.arrival(w)
+				G.cinema._o.after = f, skip)
+	P.settings.cutscenes = false
+	var ran := [false]
+	G.cinema.epilogue("author", func(): ran[0] = true)
+	ok(ran[0] and G.main.state == "play", "cutscenes can be switched off")
+	P.settings.cutscenes = true
+	G.cinema.live = false
+	P.staff = "oak"
+	G.player.rig.dress(P.outfit)
+	# bodies come apart and are cleared away
+	quiet_field()
+	for e in crowd(12, "golem", 10.0): slay(e)
+	ok(G.director.remains.bits.size() > 10 and G.director.remains.bits.size() <= G.director.remains.MOST, "big monsters fall to pieces")
+	step(90)
+	ok(G.director.remains.bits.is_empty(), "and the pieces don't pile up")
 
 
 func worlds() -> void:

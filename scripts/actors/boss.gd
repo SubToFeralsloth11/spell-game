@@ -67,6 +67,8 @@ func _seal() -> void:
 	_ghosts.clear()
 	_go("sealed")
 	Sfx.play("roar")
+	G.main.glance(position)
+	rig.attack = 1.0
 	G.fx.add_shake(0.8)
 	G.fx.explosion(position, def.col, 6.0)
 	G.player.vel = Vector3.ZERO

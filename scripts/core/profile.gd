@@ -8,7 +8,7 @@ signal deed_finished(region: int, kind: String)
 
 const PATH := "user://sigilwild.json"
 
-var settings := {"sound": 0.8, "music": 0.7, "quality": "auto", "shake": true, "lefty": false}
+var settings := {"sound": 0.8, "music": 0.7, "quality": "auto", "shake": true, "lefty": false, "cutscenes": true}
 var level := 1
 var xp := 0
 var gold := 0
@@ -58,6 +58,7 @@ var nightmares := {}           # boss -> hardest nightmare beaten
 var nemesis := {}              # the monster that last got the better of you
 var rival := 0                 # times Vesper has been beaten
 var news := 0                  # last "what's new" page read
+var seen: Array = []           # cutscenes that only play in full once
 var run := {}                  # Rift blessings, gone when you leave
 var arcana_wait := 0.0         # seconds before the next arcana is offered
 
@@ -123,6 +124,7 @@ func reset() -> void:
 	nemesis = {}
 	rival = 0
 	news = 0
+	seen = []
 	run = {}
 	arcana_wait = 0.0
 
@@ -130,7 +132,7 @@ func reset() -> void:
 const FIELDS := ["settings", "level", "xp", "gold", "essence", "spells", "boons", "staves", "staff", "gear", "relics", "equipped", "bosses", "chests", "runes", "waystones",
 	"camps", "reactions", "contracts", "contracts_done", "pending_levels", "stats", "tutorial", "started", "finished", "smith_hint",
 	"world", "beacons", "duets", "pets", "pet", "nests", "inks", "inked", "potions", "belt", "herbs", "outfits", "outfit",
-	"arcana", "forms", "deeds", "nightmares", "nemesis", "rival", "news"]
+	"arcana", "forms", "deeds", "nightmares", "nemesis", "rival", "news", "seen"]
 
 
 func to_dict() -> Dictionary:
@@ -258,6 +260,14 @@ func has_relic(id: String) -> bool:
 
 func relic_slots() -> int:
 	return mini(3 + bosses.size() / 2, 9)
+
+
+## True the first time it is asked about something, and never again.
+func first_time(what: String) -> bool:
+	if what in seen:
+		return false
+	seen.append(what)
+	return true
 
 
 func has_arcana(id: String) -> bool:

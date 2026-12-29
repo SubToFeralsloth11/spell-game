@@ -2,7 +2,7 @@ class_name Main
 extends Node3D
 ## App shell: loading, camera, the game loop, casting, adaptive quality.
 
-var state := "load"            # load, title, play, menu, trial, dead
+var state := "load"            # load, title, play, menu, trial, dead, cine
 var cam: Camera3D
 var time_scale := 1.0
 var cast_no := 0
@@ -23,6 +23,8 @@ var _q_hold := 0.0
 var _scale_3d := 1.0
 var _max_scale := 1.0
 var _js_poll := 0.0
+var _gaze := Vector3.ZERO      # something the camera leans toward for a moment
+var _gaze_t := 0.0
 
 
 func _ready() -> void:
@@ -49,6 +51,8 @@ func _ready() -> void:
 	add_child(G.spells)
 	G.director = Wilds.new()
 	add_child(G.director)
+	G.cinema = Cinema.new()
+	add_child(G.cinema)
 	G.player = Player.new()
 	add_child(G.player)
 	G.player.position = Vector3(0, G.world.ground(0, 9), 9)
@@ -117,6 +121,8 @@ func start(fresh: bool) -> void:
 	P.save_game()
 	if P.news < Menus.NEWS and not G.test_mode:
 		G.hud.open("news")
+	elif fresh:
+		G.cinema.opening()
 
 
 func respawn() -> void:
@@ -174,7 +180,10 @@ func show_home() -> void:
 func travel(w: int) -> void:
 	cross(w)
 	warp(P.home)
-	G.hud.banner(DB.WORLDS[w].name, DB.WORLDS[w].desc, DB.WORLDS[w].col)
+	if P.first_time("world%d" % w):
+		G.cinema.arrival(w)
+	else:
+		G.hud.banner(DB.WORLDS[w].name, DB.WORLDS[w].desc, DB.WORLDS[w].col)
 	P.save_game()
 
 
@@ -296,18 +305,28 @@ func _process(real: float) -> void:
 			G.hud.open("level")
 		elif state == "play" and P.arcana_wait <= 0.0 and P.arcana_due() and not G.director.in_combat() and not G.director.rift_on and G.director.event.is_empty() and not G.test_mode:
 			G.hud.open("arcana")
+	elif state == "cine":
+		G.now += real * G.cinema.speed
+		G.cinema.update(real)
 	elif state == "title":
 		G.now += dt
 		G.player.rig.update(dt, 0.0)
 		G.player.rig.rotation.y = 0.5
 	RenderingServer.global_shader_parameter_set("fx_time", G.now)
-	_camera(real)
-	G.world.update(G.player.position if state != "title" else _cam_pos, real)
+	if state != "cine":
+		_camera(real)
+	G.world.update(G.cinema.focus if state == "cine" else (G.player.position if state != "title" else _cam_pos), real)
 	G.hud.update(real)
 
 
 func _snap_cam() -> void:
 	_cam_pos = G.player.position
+
+
+## Turns the camera toward something for a moment, without stopping the fight.
+func glance(at: Vector3, time := 1.2) -> void:
+	_gaze = at
+	_gaze_t = time
 
 
 func _camera(dt: float) -> void:
@@ -328,6 +347,10 @@ func _camera(dt: float) -> void:
 		want = 1.12
 	elif pl.riding or pl.fly_t > 0.0:
 		want = 1.16
+	if _gaze_t > 0.0:
+		_gaze_t -= dt
+		focus = focus.lerp(_gaze, 0.6)
+		want = 0.82
 	_cam_pos = _cam_pos.lerp(focus, 1.0 - exp(-dt * 7.0))
 	_zoom = lerpf(_zoom, want, 1.0 - exp(-dt * 2.0))
 	var off := Vector3(0, 12.6, 11.3) * _zoom

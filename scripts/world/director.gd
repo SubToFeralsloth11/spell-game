@@ -48,12 +48,17 @@ var _glyph_mat := {}
 var _lures: Array = []         # golems and mirror images monsters would rather chase
 var trial_b := {}              # the beacon being lit: {q, wave, wait}
 var pet: Familiar
+var remains := Remains.new()
 var omen := ""                 # the rule the open world is under right now
 var style := 0.0               # 0..100, rises with variety and skill
 var nightmare := 0             # 1..5 while a beaten ruler is fought again
 var room := {}                 # the Rift room: {k, t, tick, types}
 var room_poi := {}
 var bless := 0                 # blessings waiting to be picked
+
+
+func _ready() -> void:
+	add_child(remains)
 
 
 # What Wilds fills in.
@@ -146,6 +151,7 @@ func lure(e: Enemy) -> Vector3:
 
 func reset() -> void:
 	clear_enemies()
+	remains.clear()
 	hazards.map(func(h): G.fx.tele_free(h.mark))
 	hazards.clear()
 	steer.clear()
@@ -320,6 +326,12 @@ func killed(e: Enemy, spell: String) -> void:
 		drop("herb", pos, 1 + int(e.elite))
 	if e.elite and P.level >= 8 and randf() < 0.14:
 		drop("ink", pos, 1)
+	# Frozen things shatter, big things come apart, and the rest go flying.
+	var away := G.dir_to(G.player.position, pos)
+	if e.freeze_t > 0.0 or e.elite or e.radius >= 0.9:
+		remains.shatter(e.rig, pos - away, 6.0)
+	else:
+		remains.tumble(e.rig, away)
 	e.queue_free()
 	if e.group != "" and not enemies.any(func(o): return o.group == e.group):
 		_group_done(e.group, pos)
@@ -574,6 +586,7 @@ func update(dt: float) -> void:
 	_update_hazards(dt)
 	_update_waves(dt)
 	_update_drops(dt)
+	remains.update(dt)
 	_ambient(dt)
 	_scan -= dt
 	if _scan <= 0.0:
@@ -938,8 +951,8 @@ func _hatch(q: Dictionary) -> void:
 	G.fx.explosion(pos + Vector3(0, 0.6, 0), Color("fff0b0"), 3.0)
 	G.fx.burst(pos + Vector3(0, 0.8, 0), Color("fff6dc"), 20, 7.0, 0.4, 0.8, Fx.SHARD, 12.0, 0.2)
 	var h := P.hatch()
-	G.hud.pet_card(h.id, h.new)
 	P.save_game()
+	G.cinema.hatch(pos, h.id, func(): G.hud.pet_card(h.id, h.new))
 
 
 # ---------------------------------------------------------------- crossing worlds
@@ -1330,18 +1343,12 @@ func start_boss(id: String, q: Dictionary, nm := 0) -> void:
 	G.fx.explosion(boss.position, DB.BOSSES[id].col, 7.0)
 	G.fx.add_shake(1.0)
 	G.hud.banner(DB.BOSSES[id].name, "Nightmare %s. %s" % [Lore.NUMERALS[nm - 1], Lore.NIGHTMARES[nm - 1].t] if nm > 0 else DB.BOSSES[id].title, DB.BOSSES[id].col)
+	G.cinema.boss_intro(boss, not rift_on and nm == 0 and P.first_time("intro_" + id))
 
 
 func _boss_down(b: Boss) -> void:
 	var id := b.bid
 	var pos := b.position
-	G.main.hitstop(0.5, 0.15)
-	G.fx.add_shake(1.0)
-	for i in 6:
-		G.spells.later(i * 0.16, func(): G.fx.explosion(pos + Vector3(randf_range(-2, 2), randf_range(0, 3), randf_range(-2, 2)), b.def.col, 4.0))
-	Sfx.play("die")
-	b.free_parts()
-	b.queue_free()
 	boss = null
 	G.world.storm = 0.4 if rift_on else 0.0
 	G.player.hush.clear()
@@ -1358,6 +1365,7 @@ func _boss_down(b: Boss) -> void:
 		drop("essence", pos, 10 + b.level * 2)
 	P.add_xp(120 + b.level * 45)
 	if rift_on:
+		G.cinema.boss_down(b, false, Callable())
 		return
 	if nightmare > 0:
 		var tier := nightmare
@@ -1369,17 +1377,19 @@ func _boss_down(b: Boss) -> void:
 		P.add_essence((120 + P.level * 8) * tier)
 		G.hud.banner("Nightmare %s ended" % Lore.NUMERALS[tier - 1], "Ink, and a mountain of essence", b.def.col)
 		Sfx.play("learn")
-		reward_relic(1.0 if fresh else 0.25)
 		P.save_game()
+		G.cinema.boss_down(b, false, func(): reward_relic(1.0 if fresh else 0.25))
 		return
 	var first := not id in P.bosses
 	if first:
 		P.bosses.append(id)
 		P.give_relic(b.def.relic)
 		P.give_ink(DB.INKS.keys().pick_random())
-		Sfx.play("learn")
-		G.hud.boss_won(id)
 	P.save_game()
+	var card := func():
+		if first:
+			G.hud.boss_won(id)
+	G.cinema.boss_down(b, true, (func(): G.cinema.epilogue(id, card)) if first and id in ["unspoken", "author"] else card)
 
 
 # ---------------------------------------------------------------- the Rift

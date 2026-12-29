@@ -8,6 +8,7 @@ var player: Player
 var spells: Spells
 var director: Director
 var hud: Hud
+var cinema: Cinema
 var now := 0.0
 var dt := 0.0
 var test_mode := false

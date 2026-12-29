@@ -247,6 +247,110 @@ func _run() -> void:
 		await wait(5.0)
 		G.player.hp = P.max_hp()
 		await snap("v_hold")
+	if on("gallery"):
+		main.cross(0)
+		at(-40, 60)
+		G.world.time = 0.45
+		main.set_process(false)
+		G.player.visible = false
+		G.hud.visible = false
+		await wait(0.4)
+		var o: Vector3 = G.player.position
+		var sets := {"g_rulers": [["bramblemaw", "quad"], ["mother_mire", "quad"], ["wyrm_head", "worm"], ["colossus", "biped"], ["hollow_king", "float"], ["unspoken", "float"]],
+			"g_foes1": [["slime", "hop"], ["boar", "quad"], ["spore", "hop"], ["toad", "quad"], ["wisp", "float"], ["hexer", "biped"], ["wolf", "quad"], ["golem", "biped"]],
+			"g_foes2": [["shardling", "float"], ["scarab", "quad"], ["djinn", "float"], ["archer", "biped"], ["shade", "float"], ["bat", "fly"], ["treant", "biped"]]}
+		for id in sets:
+			for i in sets[id].size():
+				var m: String = sets[id][i][0]
+				var r = Rig.make(m)
+				root.add_child(r)
+				r.position = o
+				r.rotation.y = 0.45
+				for k in 20: r.animate(sets[id][i][1], 0.03, 0.0)
+				var tall: float = 5.6 if id == "g_rulers" else (3.2 if m in ["golem", "treant"] else 2.2)
+				main.cam.position = o + Vector3(0, tall * 0.62, tall * 1.75)
+				main.cam.look_at(o + Vector3(0, tall * 0.42, 0))
+				await wait(0.05)
+				await snap("%s_%d" % [id, i])
+				r.queue_free()
+		var k := 0
+		for s in DB.STAVES:
+			var st := MeshInstance3D.new()
+			st.mesh = ModelLib.mesh("staff_" + s)
+			st.material_override = G.spells._spikes.material_override
+			root.add_child(st)
+			st.position = o + Vector3(0, 1.6, 0)
+			st.rotation = Vector3(0, 0.4, -0.12)
+			main.cam.position = o + Vector3(0, 2.4, 2.2)
+			main.cam.look_at(o + Vector3(0, 2.1, 0))
+			await wait(0.05)
+			await snap("g_staff_%02d" % k)
+			k += 1
+			st.queue_free()
+		G.player.visible = true
+		G.hud.visible = true
+		main.set_process(true)
+	for id in want:
+		if not id.begins_with("cine_"): continue
+		var what: String = id.trim_prefix("cine_")
+		main.cross(0)
+		at(0, 4)
+		G.world.time = 0.45
+		P.level = 30
+		G.cinema.live = true
+		var times := []
+		if DB.BOSSES.has(what):
+			main.cross(DB.world_of(DB.BOSSES[what].region))
+			var q: Dictionary = G.world.poi("arena") if what == "unspoken" else G.world.poi("boss", what)
+			at(q.x, q.z + 9)
+			await wait(0.3)
+			G.director.start_boss(what, q)
+			for s in [0.8, 2.2, 3.0, 4.1]:
+				while G.cinema.on and G.cinema.t < s: await process_frame
+				await snap("c_%s_a%d" % [what, int(s * 10)])
+			G.cinema.skip()
+			await wait(0.3)
+			G.director.boss.locks.clear()
+			G.director.killed(G.director.boss, "ember")
+			times = [0.35, 2.0, 3.0, 3.55, 4.2, 6.0]
+		elif what == "opening":
+			main.cross(0)
+			G.cinema.opening()
+			times = [1.8, 4.8, 8.0, 11.6]
+		elif what == "staff":
+			var q: Dictionary = G.world.poi("smith")
+			at(q.x, q.z + 3)
+			P.staff = "firstword"
+			P.staves["firstword"] = 1
+			await wait(0.4)
+			G.cinema.new_staff("firstword", Callable())
+			times = [1.0, 3.6, 5.6]
+		elif what == "spell":
+			at(-40, 60)
+			G.cinema.new_spell("nova")
+			times = [1.4, 3.0]
+		elif what == "outfit":
+			G.cinema.new_outfit("emberlord", Callable())
+			times = [1.6]
+		elif what == "hatch":
+			at(-40, 60)
+			G.cinema.hatch(G.player.position + Vector3(-2, 0, 0), "fam_dragon", Callable())
+			times = [1.2, 2.6]
+		elif what == "arrival":
+			main.travel(1)
+			times = [2.2, 6.0]
+		elif what == "epilogue":
+			main.cross(1)
+			at(G.world.hub.x, G.world.hub.z)
+			G.cinema.epilogue("author", Callable())
+			times = [2.5, 7.6]
+		for s in times:
+			while G.cinema.on and G.cinema.t < s: await process_frame
+			await snap("c_%s_%02d" % [what, int(s * 10)])
+		G.cinema.skip()
+		await wait(0.2)
+		G.hud.menus.close_all()
+		G.cinema.live = false
 	if on("trials"):
 		for t in ["frost", "gale", "stone", "ward", "time"]:
 			at(0, 4)

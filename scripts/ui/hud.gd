@@ -173,7 +173,7 @@ func relic_card(id: String) -> void:
 
 
 func boss_won(id: String) -> void:
-	get_tree().create_timer(2.2).timeout.connect(func(): _later_menu(func(): menus.boss_card(id)))
+	_later_menu(func(): menus.boss_card(id))
 
 
 func _later_menu(f: Callable) -> void:
@@ -333,6 +333,10 @@ func _input(e: InputEvent) -> void:
 			kind = "move"
 	if kind == "":
 		return
+	if G.main.state == "cine":
+		if kind == "down":
+			G.cinema.skip()
+		return
 	if G.main.state == "trial" and trial_ui:
 		if trial_ui.phase == "run" or trial_ui.phase == "gap":
 			match kind:
@@ -420,6 +424,10 @@ func _up(id: int, p: Vector2) -> void:
 
 func _key(e: InputEventKey) -> void:
 	var k := e.physical_keycode
+	if G.main.state == "cine":
+		if e.pressed and k in [KEY_ESCAPE, KEY_SPACE, KEY_ENTER, KEY_E]:
+			G.cinema.skip()
+		return
 	if e.pressed and k == KEY_ESCAPE:
 		if G.main.state == "play":
 			open("pause")
@@ -515,7 +523,7 @@ func _paint_warm(ci: Control) -> void:
 		_t(ci, Vector2(10, 40 + sz * 2), GLYPHS, sz, Color.WHITE, UI.heavy, false)
 	_t(ci, Vector2(10, 100), GLYPHS, 19, Color.WHITE, null, false, 5)
 	_t(ci, Vector2(10, 130), GLYPHS, 25, Color.WHITE, null, false, 8)
-	for a in [[44, 12], [40, 8], [30, 8], [27, 6]]:
+	for a in [[76, 16], [44, 12], [40, 8], [30, 8], [27, 6]]:
 		_t(ci, Vector2(10, 200), GLYPHS, a[0], Color.WHITE, UI.display, false, a[1])
 	for id in DB.SPELL_ORDER:
 		UI.sigil(ci, id, Vector2(100, 300), 30, Color.WHITE)
@@ -539,8 +547,14 @@ func paint(ci: Control) -> void:
 	if warm:
 		_paint_warm(ci)
 		return
+	if G.main and G.main.state == "cine":
+		_paint_cine(ci)
+		return
 	if G.main == null or not G.main.state in ["play", "dead", "menu"]:
 		return
+	if G.cinema.bars > 0.0:      # the bars slide away as play resumes
+		G.cinema.bars = maxf(G.cinema.bars - get_process_delta_time() * 4.0, 0.0)
+		_paint_bars(ci)
 	_paint_world(ci)
 	_paint_player(ci)
 	if G.main.state == "menu":
@@ -550,6 +564,34 @@ func paint(ci: Control) -> void:
 	_paint_messages(ci)
 	if flash > 0.0:
 		ci.draw_rect(Rect2(Vector2.ZERO, S), Color(UI.INK, flash))
+
+
+func _paint_bars(ci: Control) -> void:
+	var b := S.y * 0.115 * smoothstep(0.0, 1.0, G.cinema.bars)
+	ci.draw_rect(Rect2(0, 0, S.x, b), Color.BLACK)
+	ci.draw_rect(Rect2(0, S.y - b, S.x, b), Color.BLACK)
+
+
+func _paint_cine(ci: Control) -> void:
+	var c := G.cinema
+	if c.white > 0.0:
+		ci.draw_rect(Rect2(Vector2.ZERO, S), Color(1, 0.98, 0.92, c.white * c.white))
+	if c.black > 0.0:
+		ci.draw_rect(Rect2(Vector2.ZERO, S), Color(0, 0, 0, c.black))
+	_paint_bars(ci)
+	if c.title != "" and c.title_t < 3.4:
+		# the name lands big and settles, with a rule drawing itself underneath
+		var a := clampf(c.title_t * 5.0, 0.0, 1.0) * clampf((3.4 - c.title_t) * 2.5, 0.0, 1.0)
+		var land := 1.0 + 0.55 * pow(1.0 - clampf(c.title_t * 3.2, 0.0, 1.0), 3.0)
+		var y := S.y * 0.73
+		_pop(ci, Vector2(S.x / 2, y), c.title, land, Color(c.title_col.lightened(0.25), a), UI.display, 76)
+		var w := S.x * 0.24 * smoothstep(0.15, 0.7, c.title_t)
+		ci.draw_rect(Rect2(S.x / 2 - w, y + 16, w * 2.0, 3), Color(c.title_col, a))
+		_t(ci, Vector2(S.x / 2, y + 50), c.sub, 26, Color(UI.TEXT, a * smoothstep(0.35, 0.8, c.title_t)), UI.body, true, 8)
+	if c.caption != "":
+		_t(ci, Vector2(S.x / 2, S.y * 0.84), c.caption, 30, Color(UI.TEXT, clampf(c.cap_t * 2.5, 0.0, 1.0) * clampf((3.0 - c.cap_t) * 2.5, 0.0, 1.0)), UI.display, true, 8)
+	if c.t > 0.8:
+		_t(ci, Vector2(S.x - 84, S.y - 22), "Tap to skip", 19, Color(UI.DIM, 0.75), UI.body, true, 0)
 
 
 func _paint_world(ci: Control) -> void:

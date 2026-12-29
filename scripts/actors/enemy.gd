@@ -70,6 +70,7 @@ func setup(type: String, lv: int, pos: Vector3) -> void:
 
 func _finish(pos: Vector3) -> void:
 	add_child(rig)
+	rig.born = 0.0
 	position = pos
 	home = pos
 	spin = 1.0 if randf() < 0.5 else -1.0

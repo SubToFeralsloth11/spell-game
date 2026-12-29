@@ -13,6 +13,8 @@ var phase := 0.0
 var attack := 0.0      # 1 -> 0 swing
 var windup := 0.0      # 0..1 how far into a wind-up
 var cast := 0.0
+var born := 1.0        # 0..1, pops up to full size when something appears
+var _swell := 0.0      # squash before a blow, stretch after it
 var _flash := 0.0
 var _fade := 0.0
 var _last_flash := -1.0
@@ -85,6 +87,7 @@ func animate(kind: String, dt: float, spd: float) -> void:
 	var mv := clampf(spd / 3.0, 0.0, 1.0)
 	var s := sin(phase)
 	var swing := sin((1.0 - attack) * PI) if attack > 0.0 else 0.0
+	pose.scale = Vector3.ONE
 	match kind:
 		"biped", "float":
 			var hover := 0.0
@@ -140,6 +143,14 @@ func animate(kind: String, dt: float, spd: float) -> void:
 				parts["head"].rotation.x = -windup * 0.4 + swing * 0.7
 			if parts.has("jaw"):
 				parts["jaw"].rotation.x = 0.1 + windup * 0.5
+	# Everything breathes, crouches into a wind-up and stretches out of it.
+	_swell = lerpf(_swell, swing * 0.13 - windup * 0.09, minf(dt * 18.0, 1.0))
+	var tall := 1.0 + _swell + sin(phase * 0.55) * 0.014
+	if kind != "none":
+		pose.scale *= Vector3(1.0 / sqrt(tall), tall, 1.0 / sqrt(tall))
+	if born < 1.0:
+		born = minf(born + dt * 3.2, 1.0)
+		pose.scale *= maxf(born * (1.0 + sin(born * PI) * 0.45), 0.02)
 	if parts.has("ring"):
 		parts["ring"].rotation.y += dt * (1.6 + windup * 9.0)
 	if parts.has("ring2"):

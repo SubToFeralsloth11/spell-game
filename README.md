@@ -33,6 +33,7 @@ Draw sigils to cast spells, start the next one on the beat, and take back a wild
 - **Nemesis:** the monster that kills you gets a name, and comes back for you.
 - **The Endless Rift:** pick a door each floor. Blessings stack until you leave. Floor 5 must be cleared before The Unspoken.
 - **Nightmares:** beaten rulers can be fought again, five times, each worse than the last.
+- **Cutscenes** play when a ruler arrives or falls, and for new staves, spells, outfits, familiars and worlds. Tap to skip one, or turn them all off in Settings.
 - **Familiars** hatch from nests. **Inks** change how a spell works. **Potions** are brewed from herbs. **Outfits** change your look. All four have someone in Lanternrest who can help.
 
 - **Moving devices:** Menu, Settings, Copy save code. On the other device choose Use save code on the title screen.
@@ -43,6 +44,6 @@ Draw sigils to cast spells, start the next one on the beat, and take back a wild
 - `tools/build_web.sh` exports to `build/web`. Add `--deploy` to publish to the `gh-pages` branch.
 - `~/.agents/bin/gt test . --script res://tests/run_tests.gd` runs the tests.
 - `web/logo.svg` is the logo. `tools/icons.gd` renders every icon size from it.
-- `modelz build tools/models*.py` (one file at a time) rebuilds the models. `python3 tools/world.py` bakes the island, `python3 tools/worlds.py` the other three worlds, and `python3 tools/audio.py` the sound.
+- `modelz build tools/models*.py` (one file at a time) rebuilds the models. `models_epic.py` holds the home island's monsters and rulers, and the staves. `python3 tools/world.py` bakes the island, `python3 tools/worlds.py` the other three worlds, and `python3 tools/audio.py` the sound.
 
 Fonts: Almendra and Alegreya Sans, both under the SIL Open Font License.
