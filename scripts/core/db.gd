@@ -343,6 +343,8 @@ const CONTRACTS := [
 	{"k": "dodge", "t": "Land %d perfect dodges", "n": [3, 8]},
 	{"k": "break", "t": "Break %d big monsters", "n": [2, 5]},
 	{"k": "duet", "t": "Cast %d duets", "n": [3, 8]},
+	{"k": "rank", "t": "Win %d fights at style rank A or better", "n": [2, 4]},
+	{"k": "room", "t": "Clear %d floors of the Rift", "n": [3, 6]},
 ]
 
 # Weapons. `need` is the boss that must fall before the smith will make it.
@@ -470,4 +472,4 @@ static func gear_cost(lv: int) -> int:
 
 
 static func xp_for(lv: int) -> int:
-	return int(34 + lv * 22 + pow(lv, 1.75) * 7)
+	return int((34 + lv * 22 + pow(lv, 1.75) * 7) * (1.0 if lv < 4 else 1.35))

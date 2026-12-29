@@ -48,6 +48,7 @@ var crane_used := false
 var buffs := {}                # potion -> seconds left
 var hush := {}                 # spells a Hushed has silenced -> seconds left
 var firm := Vector3.ZERO       # last solid ground, for falls
+var blame := {}                # what last hurt you
 var _alt := 0.0                # height above the ground
 var _lean := 0.0
 var _step := 0.0
@@ -70,6 +71,15 @@ func _ready() -> void:
 ## Shows the equipped staff. It grows a little as it is upgraded.
 func hold_staff() -> void:
 	rig.hold(P.staff, P.staff_lv())
+
+
+## Two arcana change how big you are.
+func resize() -> void:
+	rig.scale = Vector3.ONE * 1.05 * (1.4 if P.has_arcana("giant") else (0.68 if P.has_arcana("sprite") else 1.0))
+
+
+func blame_on(e: Enemy) -> void:
+	blame = {} if e.is_boss() else {"type": e.id, "level": e.level, "nemesis": e.has_meta("nemesis")}
 
 
 func refill() -> void:
@@ -128,14 +138,15 @@ func update(dt: float) -> void:
 		G.fx.p(Fx.STREAK, position + Vector3(cos(a) * 0.9, 0.1, sin(a) * 0.9), Vector3(0, 6.0, 0), 0.22, 0.02, 0.5, Color("ffd34d"), 0.0, 0.0, 1.0, 5.0)
 	var drought := 0.5 if G.director.has_mut("drought") else 1.0
 	var in_time := G.spells.time_t > 0.0 and P.spell_lv("time") >= 3
-	mana = minf(mana + P.mana_regen() * drought * (2.0 if in_time else 1.0) * (4.0 if buff("blue") else 1.0) * dt, P.max_mana())
+	mana = minf(mana + P.mana_regen() * drought * (2.0 if in_time else 1.0) * (4.0 if buff("blue") else 1.0) * (3.0 if G.director.has_omen("deepwell") else 1.0) * dt, P.max_mana())
 	if regen_t > 0.0:
 		regen_t -= dt
 		hp = minf(hp + regen_rate * dt, P.max_hp())
-	if not G.director.in_combat():
+	hp = minf(hp, P.max_hp())
+	if not G.director.in_combat() and (not P.has_arcana("thirst") or G.director.safe()):
 		hp = minf(hp + P.max_hp() * (0.05 if P.staff == "heartwood" else 0.022) * dt, P.max_hp())
 	if dash_n < P.dash_charges():
-		dash_cd -= dt * (2.0 if haste_t > 0.0 and P.spell_lv("haste") >= 5 else 1.0)
+		dash_cd -= dt * (2.0 if haste_t > 0.0 and P.spell_lv("haste") >= 5 else 1.0) * (2.0 if G.director.has_omen("feather") else 1.0)
 		if dash_cd <= 0.0:
 			dash_n += 1
 			dash_cd = P.dash_time()
@@ -146,7 +157,7 @@ func update(dt: float) -> void:
 			drop_chain()
 	# movement
 	var want := Vector3(move.x, 0, move.y)
-	var spd := P.speed() * (0.55 if slow_t > 0.0 else 1.0) * (1.5 if haste_t > 0.0 else 1.0) * (1.25 if buff("swift") else 1.0)
+	var spd := P.speed() * (0.55 if slow_t > 0.0 else 1.0) * (1.5 if haste_t > 0.0 else 1.0) * (1.25 if buff("swift") else 1.0) * (1.15 if G.director.has_omen("feather") else 1.0)
 	_broom_t = _broom_t + dt if move.length() > 0.7 and not G.director.in_combat() and "bramblemaw" in P.bosses and G.main.stroke.is_empty() and not airborne() else 0.0
 	riding = _broom_t > 1.2
 	broom.visible = riding
@@ -303,7 +314,7 @@ func gain_surge(n: float) -> void:
 	if surge_t > 0.0 or P.level < 3:
 		return
 	var was := surge
-	surge = minf(surge + n * (1.0 + P.boon("surge") * 0.2) * (1.4 if P.has_relic("drum") else 1.0) * (3.0 if G.director.has_mut("unbound") else 1.0), 100.0)
+	surge = minf(surge + n * (1.0 + P.boon("surge") * 0.2) * (1.4 if P.has_relic("drum") else 1.0) * (3.0 if G.director.has_mut("unbound") else 1.0) * (1.0 + P.run_n("surge")), 100.0)
 	if surge >= 100.0 and was < 100.0:
 		Sfx.play("learn", -6.0, 1.3)
 		G.hud.surge_ready()
@@ -369,6 +380,7 @@ func dash() -> void:
 	face = dash_dir
 	mask_ready = P.has_relic("mask")
 	Sfx.play("dash")
+	G.director.on_dash()
 
 
 func try_parry() -> void:
@@ -441,6 +453,9 @@ func hurt(dmg: float, src = null, parryable := true) -> String:
 		dmg *= 1.33
 	hp -= dmg
 	inv = 0.55
+	if src is Enemy:
+		blame_on(src)
+	G.director.on_hurt(src)
 	drop_chain()
 	P.break_streak()
 	rig.hit_flash(Color("ff4040"))
@@ -484,6 +499,7 @@ func _dodged() -> void:
 	flow_ready = true
 	P.stats.dodges += 1
 	P.progress("dodge", 1)
+	G.director.add_style(14.0)
 	gain_surge(12.0)
 	G.spells.time_t = maxf(G.spells.time_t, 1.0 + P.boon("flow") * 0.35)
 	G.hud.time_flash(G.spells.time_t)
@@ -501,6 +517,7 @@ func _parried(src, dmg: float) -> void:
 	mana = minf(mana + 22.0, P.max_mana())
 	P.stats.parries += 1
 	P.progress("parry", 1)
+	G.director.on_parry()
 	gain_surge(10.0)
 	rig.play("strike")
 	Sfx.play("parry")

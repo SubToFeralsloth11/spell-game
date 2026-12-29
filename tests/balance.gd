@@ -16,6 +16,7 @@ func gear(lv: int) -> void:
 	for id in order: P.learn(id, 2)
 	for id in P.spells: P.spells[id].lv = clampi(1 + lv / 6, 1, 5) if lv < 29 else clampi(5 + (lv - 29) / 9, 5, 10)
 	P.boons = {"power": mini(lv / 5, 8), "hp": mini(lv / 6, 6), "crit": mini(lv / 8, 5), "bark": clampi((lv - 28) / 9, 0, 5), "artist": clampi((lv - 28) / 12, 0, 4)}
+	P.arcana = ["moons", "twin", "thief", "popcorn", "shards", "crowd", "winter", "gravity", "stoneskin", "answer", "wild", "storm_step"].slice(0, mini(lv / 5, 12))
 	P.gear = {"robe": mini(lv / 3, 20), "hat": mini(lv / 4, 20), "boots": mini(lv / 5, 20)}
 	P.staves = {"oak": 1 + mini(lv / 4, 20)}
 	if lv > 33:

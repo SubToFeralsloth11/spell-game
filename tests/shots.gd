@@ -190,6 +190,63 @@ func _run() -> void:
 			await wait(0.5)
 			await snap("m_" + m)
 			G.hud.resume()
+	if on("variety"):
+		main.cross(0)
+		P.level = 20
+		P.gold = 9000
+		P.essence = 9000
+		P.arcana = ["moons", "giant", "winter"]
+		P.nemesis = {"name": "Grix", "type": "boar", "level": 18, "kills": 2}
+		G.player.resize()
+		for k in ["titan", "nemesis", "rival", "echo", "ley", "cursed", "downpour"]:
+			at(-40, 60)
+			G.director._start_event(k)
+			G.director.style = 60.0
+			await wait(2.0)
+			G.player.hp = P.max_hp()
+			if not G.director.event.is_empty(): main.warp(G.director.event.pos + Vector3(0, 0, 5))
+			await wait(0.6)
+			G.hud.flash = 0.0
+			await snap("v_" + k)
+		at(-40, 60)
+		G.director.start_omen("bloodmoon")
+		foes(["boar", "slime", "spore", "slime"], 18)
+		G.director.style = 95.0
+		await wait(1.5)
+		await snap("v_omen")
+		G.director.omen = ""
+		for f in [["ember", "lance", 0.2], ["frost", "crown", 0.25], ["meteor", "shower", 1.2], ["star", "morning", 1.0], ["storm", "skybolt", 0.35], ["ward", "fort", 0.8]]:
+			at(-40, 60)
+			foes(["boar", "slime", "spore", "slime", "boar"], 9)
+			for e in G.director.enemies: e.stun_t = 9.0
+			P.forms = {f[0]: f[1]}
+			G.player.mana = 999
+			G.spells.cds.clear()
+			main.cast_sigil({"id": f[0], "q": 0.95, "dir": Vector2(0, -1), "ideal": PackedVector2Array()})
+			await wait(f[2])
+			await snap("v_f_" + f[1])
+		for m in ["arcana", "news", "spells", "contracts", "satchel"]:
+			main.state = "play"
+			G.hud.open(m)
+			await wait(0.5)
+			await snap("v_m_" + m)
+			G.hud.resume()
+		P.bosses = ["bramblemaw"]
+		G.director.enter_rift()
+		main.state = "play"
+		G.hud.open("rift")
+		await wait(0.6)
+		await snap("v_m_bless")
+		G.hud.menus._pick_bless("power")
+		G.director.room = {"k": "fight"}
+		G.director.floor_n = 2
+		G.hud.menus.rift()
+		await wait(0.6)
+		await snap("v_m_doors")
+		G.hud.menus._pick_door("hold:")
+		await wait(5.0)
+		G.player.hp = P.max_hp()
+		await snap("v_hold")
 	if on("trials"):
 		for t in ["frost", "gale", "stone", "ward", "time"]:
 			at(0, 4)

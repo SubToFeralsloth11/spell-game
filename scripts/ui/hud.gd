@@ -100,6 +100,13 @@ func _ready() -> void:
 	P.contract_done.connect(func(c):
 		toast("Contract done: +%d gold, +%d essence" % [c.gold, c.essence], UI.GOLD)
 		Sfx.play("chest", -3.0))
+	P.deed_finished.connect(func(reg: int, kind: String):
+		if P.proven(reg):
+			var b: String = DB.BOSS_ORDER.filter(func(x): return DB.BOSSES[x].region == reg)[0]
+			if not b in P.bosses:
+				banner("%s stirs" % DB.BOSSES[b].name, "%s knows your name now" % DB.REGIONS[reg], UI.GOLD)
+		else:
+			toast("Deed done: %s. %d of %d" % [Lore.DEEDS[kind].t, P.deeds_done(reg), P.deeds_need(reg)], UI.GOLD))
 	P.reaction_found.connect(func(id): banner("New reaction: %s" % DB.REACTIONS[id].name, DB.REACTIONS[id].hint, DB.REACTIONS[id].color))
 
 
@@ -560,7 +567,9 @@ func _paint_world(ci: Control) -> void:
 				_bar(ci, Rect2(p.x - 37, p.y - 5, 74, 4), e.shell / (e.max_hp * 0.35), Color("b9c4ff"))
 			if e.poise > 1.0 or e.broken_t > 0.0:
 				_bar(ci, Rect2(p.x - 30, p.y + 9, 60, 4), 1.0 if e.broken_t > 0.0 else e.poise / e.poise_max, Color("ffe27a") if e.broken_t <= 0.0 or fmod(G.now, 0.2) < 0.1 else Color.WHITE)
-			if e.elite:
+			if e.title != "":
+				_t(ci, Vector2(p.x, maxf(p.y - 6.0, 100.0)), e.title, 22, Color("ffb43a"))
+			elif e.elite:
 				_t(ci, p + Vector2(0, -6), "%s %s" % [DB.AFFIXES[e.affix].name, e.def.name], 19, DB.AFFIXES[e.affix].col)
 			elif e.level > P.level + 4:
 				_t(ci, p + Vector2(0, -6), "Lv %d" % e.level, 19, UI.BAD)
@@ -584,6 +593,15 @@ func _paint_world(ci: Control) -> void:
 			if i == 0:
 				ci.draw_arc(c, 27.0, 0, TAU, 32, Color("c06bff"), 3.0, true)
 			UI.sigil(ci, ev.seal[i], c, 14.0 if i == 0 else 11.0, DB.SPELLS[ev.seal[i]].color, 3.0)
+	elif ev.get("k", "") == "echo":
+		var p := _world(ev.pos + Vector3(0, 3.8, 0))
+		for i in ev.seq.size():
+			var c := Vector2(clampf(p.x, 180, S.x - 180) + (i - (ev.seq.size() - 1) / 2.0) * 58.0, clampf(p.y, 130, S.y - 160))
+			ci.draw_circle(c, 25.0, Color(UI.INK, 0.88))
+			if ev.show > 0.0 or i < ev.i:
+				UI.sigil(ci, ev.seq[i], c, 13.0, DB.SPELLS[ev.seq[i]].color, 3.0)
+			else:
+				_t(ci, c + Vector2(0, 10), "?", 30, Color("8ff2ff"))
 	for n in G.fx.numbers:
 		var k: float = n.t / 0.85
 		var p := _world(n.pos) + Vector2(n.vx * k, -46.0 * (1.0 - pow(1.0 - k, 3.0)))
@@ -624,7 +642,7 @@ func _paint_player(ci: Control) -> void:
 
 
 func goal() -> Vector3:
-	if not G.director.event.is_empty() and G.director.event.k in ["race", "imp", "starfall", "merchant", "tear"]:
+	if not G.director.event.is_empty() and not G.director.event.k in ["ambush", "downpour"]:
 		return G.director.event.pos
 	var o := P.objective()
 	if o.is_empty():
@@ -632,7 +650,19 @@ func goal() -> Vector3:
 	if o.w != G.world.wid:
 		o = {"kind": "gate" if G.world.wid == 0 else "skygate", "key": ""}
 	var q := {}
-	if o.kind == "beacon":
+	if o.kind == "deed":
+		# the nearest place in that region where a deed is still waiting
+		var bd := 1e9
+		for b: Dictionary in G.world.pois:
+			if b.region != o.key or not b.kind in ["camp", "runes", "chest"] or P.deed_done(o.key, b.kind) or b.id in P.chests or b.id in P.runes:
+				continue
+			if b.kind == "camp" and Time.get_unix_time_from_system() - float(P.camps.get(b.id, 0.0)) < 900.0:
+				continue
+			var d := Vector2(b.x - G.player.position.x, b.z - G.player.position.z).length()
+			if d < bd:
+				bd = d
+				q = b
+	elif o.kind == "beacon":
 		var bd := 1e9
 		for b: Dictionary in G.world.pois:
 			var d := Vector2(b.x - G.player.position.x, b.z - G.player.position.z).length()
@@ -675,6 +705,11 @@ func _paint_status(ci: Control) -> void:
 		ci.draw_rect(Rect2(bx, 126, w * clampf(b[2] / b[3], 0.0, 1.0), 3), b[1])
 		_t(ci, Vector2(bx + 9, 122), b[0], 19, b[1], UI.body, false, 0)
 		bx += w + 6
+	if G.director.style > 1.0:
+		var rk := G.director.style_rank()
+		var rc: Color = Lore.RANK_COL[rk]
+		_t(ci, Vector2(mx + 8, 176), Lore.RANKS[rk], 44, rc, UI.display, false, 12)
+		_bar(ci, Rect2(mx + 8, 186, 92, 6), 1.0 if rk == 5 else fmod(G.director.style, 18.0) / 18.0, rc)
 	# minimap
 	var c := _map_c()
 	ci.draw_circle(c, 74, Color(UI.INK, 0.9))
@@ -739,9 +774,13 @@ func _paint_status(ci: Control) -> void:
 			extra = "%d of 8   " % ev.got
 		elif ev.k == "race":
 			extra = "%d of %d   " % [ev.i, ev.path.size()]
+		elif ev.has("note"):
+			extra = ev.note + "   "
 		_t(ci, Vector2(S.x / 2, 66), "%s%d s" % [extra, ceili(ev.t)], 22, UI.BAD if ev.t < 6.0 else UI.TEXT)
 	elif G.director.rift_on:
 		_t(ci, Vector2(S.x / 2, 38), "Floor %d" % G.director.floor_n, 27, Color("ff5d8f"), UI.display)
+		if G.director.room.get("t", 0.0) > 0.0:
+			_t(ci, Vector2(S.x / 2, 66), "%s   %d s" % [Lore.ROOMS[G.director.room.k].name, ceili(G.director.room.t)], 22, UI.TEXT)
 	elif P.tutorial < 3:
 		var tx := G.director.tutorial_text()
 		var w := UI.heavy.get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x + 48
@@ -753,6 +792,8 @@ func _paint_status(ci: Control) -> void:
 		_t(ci, Vector2(S.x / 2, 38), o2.text, 22, UI.GOLD)
 		if o2.w != G.world.wid:
 			_t(ci, Vector2(S.x / 2, 62), "Through the gate, in %s" % DB.WORLDS[o2.w].name, 19, UI.DIM)
+		elif G.director.omen != "":
+			_t(ci, Vector2(S.x / 2, 62), Lore.OMENS[G.director.omen].name, 21, Lore.OMENS[G.director.omen].col)
 	if time_fx > 0.0:
 		ci.draw_rect(Rect2(0, S.y - 5, S.x * time_fx / time_max, 5), Color("b9c4ff"))
 		ci.draw_rect(Rect2(Vector2.ZERO, S), Color(0.45, 0.5, 1.0, 0.10))

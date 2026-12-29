@@ -48,6 +48,7 @@ var poise_max := 0.0           # 0 for small fry
 var broken_t := 0.0
 var shell := 0.0               # Shielded affix
 var shell_t := 0.0
+var title := ""                # a name of its own, for titans, rivals and nemeses
 var _once := {}
 var _burn_tick := 0.0
 var _tint := Color.WHITE
@@ -72,8 +73,9 @@ func _finish(pos: Vector3) -> void:
 	position = pos
 	home = pos
 	spin = 1.0 if randf() < 0.5 else -1.0
-	max_hp = def.hp * DB.hp_mult(level) * (1.35 if level > 2 else 1.0)
-	dmg = def.dmg * DB.dmg_mult(level) * (1.35 if level > 2 else 1.0)
+	# Arcana make you stronger in ways the numbers can't see, so monsters toughen a little with each.
+	max_hp = def.hp * DB.hp_mult(level) * (1.35 if level > 2 else 1.0) * (1.0 + P.arcana.size() * 0.05)
+	dmg = def.dmg * DB.dmg_mult(level) * (1.35 if level > 2 else 1.0) * (1.0 + P.arcana.size() * 0.03)
 	speed = def.spd * (1.0 if is_boss() or id == "imp" else 1.18 + minf(level, 20) * 0.012)
 	radius = def.r
 	height = def.h
@@ -139,7 +141,7 @@ func damage(d: float, spell := "", o := {}) -> void:
 		el = DB.SPELLS[spell].el
 		col = DB.SPELLS[spell].color.lightened(0.25)
 	var ink: String = P.inked.get(spell, "")
-	var burns: bool = el == "fire" or o.get("burn", false) or ink == "ember"
+	var burns: bool = el == "fire" or o.get("burn", false) or ink == "ember" or el != "" and el != "ice" and P.run_n("burn") > 0
 	if locks.is_empty():
 		if venom > 0 and burns:
 			var k := G.spells.react("combust", pos)
@@ -161,7 +163,7 @@ func damage(d: float, spell := "", o := {}) -> void:
 			venom = mini(venom + 1, 10)
 			venom_t = 5.0
 			venom_dps = maxf(venom_dps, 1.5 * P.power() * (1.0 + P.boon("venomous") * 0.4) * (1.5 if P.has_relic("viper") else 1.0))
-		if ink == "frost" and el != "ice" and freeze_t <= 0.0:
+		if (ink == "frost" or el != "" and P.run_n("chill") > 0) and el != "ice" and freeze_t <= 0.0:
 			chill = mini(chill + 1, 3)
 			chill_t = 4.0
 		if burns:
@@ -226,6 +228,7 @@ func damage(d: float, spell := "", o := {}) -> void:
 	var crit = randf() < P.crit() and not o.get("quiet", false)
 	if crit:
 		d *= (2.4 if P.has_relic("lens") else 1.9) * (1.4 if P.has_relic("glass_slipper") else 1.0)
+		G.director.on_crit(self)
 	if not locks.is_empty():
 		d *= 0.12
 	if shell > 0.0:
@@ -246,8 +249,9 @@ func damage(d: float, spell := "", o := {}) -> void:
 	if P.staff == "cinderbrand" and el == "fire" and not o.get("quiet", false) and randf() < 0.18:
 		G.fx.explosion(pos, Color("ff6a2a"), 2.8)
 		G.spells.area(pos, 3.0, d * 0.5, "", {"raw": true})
-	if P.boon("leech") > 0:
-		G.player.heal(d * 0.02 * P.boon("leech"), false)
+	var leech := P.boon("leech") + P.run_n("leech")
+	if leech > 0:
+		G.player.heal(d * 0.02 * leech, false)
 	if not o.get("quiet", false) or randf() < 0.4:
 		G.fx.number(pos + Vector3(0, height, 0), G.fmt(maxi(1, int(round(d)))), Color("ffd24d") if crit else (Color(0.7, 0.7, 0.75) if not locks.is_empty() else col), 1.45 if crit else 1.0)
 		rig.hit_flash(Color.WHITE, 1.0)
@@ -284,6 +288,7 @@ func _batter(n: float, ink: String) -> void:
 		_go("chase")
 		cd = 1.0
 	P.stats.breaks += 1
+	G.director.add_style(18.0)
 	P.progress("break", 1)
 	G.player.gain_surge(14.0)
 	G.main.hitstop(0.12)
@@ -440,6 +445,8 @@ func update(dt: float) -> void:
 		edt *= 1.0 + 0.6 * (1.0 - hp / max_hp)
 	if G.director.has_mut("frenzy"):
 		edt *= 1.35
+	if P.has_arcana("gravity") and G.dist(position, G.player.position) < 9.0:
+		edt *= 0.75
 	st += edt
 	cd -= edt * (1.0 if is_boss() else 1.1 + minf(level, 20) * 0.025)
 	vel = Vector3.ZERO

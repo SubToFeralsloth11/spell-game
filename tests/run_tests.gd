@@ -137,12 +137,14 @@ func _run() -> void:
 		for id in DB.SPELL_ORDER:
 			G.director.clear_enemies()
 			G.spells.clear()
+			main.warp(Vector3(-40, 0, 60))
 			G.director.spawn_cd = 999.0
+			G.director.event_cd = 999.0      # an ambush would refill the field after a kill
 			P.pending_levels = 0
 			calm_menus()
 			P.spells[id].lv = lv
 			for i in 5:
-				var e = G.director.spawn("golem", 1, G.player.position + Vector3(i * 1.5 - 3, 0, -5))
+				var e = G.director.spawn("golem", 1, G.player.position + Vector3(i * 1.5 - 3, 0, -5 if id != "blades" else -3))
 				e.stun_t = 99.0
 			G.player.mana = 999.0
 			G.player.hp = 60.0
@@ -196,6 +198,8 @@ func _run() -> void:
 				moved = true
 		ok(moved or DB.ENEMIES[id].spd < 1.5, "%s moves" % id)
 	mechanics()
+	lap("variety")
+	variety()
 	lap("events")
 	# events
 	for k in ["starfall", "imp", "race", "ambush", "merchant", "tear"]:
@@ -589,6 +593,225 @@ func mechanics() -> void:
 	quiet_field()
 
 
+func crowd(n: int, type := "golem", hp := 99999.0) -> Array:
+	var out := []
+	for i in n:
+		var e = G.director.spawn(type, 1, G.player.position + Vector3(i * 1.6 - n * 0.8, 0, -4 - i % 2))
+		e.max_hp = hp
+		e.hp = hp
+		e.awake = true
+		e.stun_t = 99.0
+		out.append(e)
+	return out
+
+
+func slay(e) -> void:
+	e.locks.clear()
+	e.shell = 0.0
+	e.damage(e.max_hp * 60.0, "ember")
+
+
+## Everything that keeps the game from repeating itself.
+func variety() -> void:
+	# every form of every spell, and back to plain
+	for id in Lore.FORMS:
+		for f in Lore.FORMS[id]:
+			quiet_field()
+			P.spells[id].lv = 3
+			P.forms = {id: f}
+			var foes := crowd(5)
+			if id == "ward":
+				for e in foes: e.position = G.player.position + Vector3(0, 0, -2.5)
+			G.player.hp = 20.0
+			G.player.face = Vector3(0, 0, -1)
+			cast(id)
+			var regen: float = G.player.regen_rate if f == "spring" else 0.0
+			step(130)
+			var dealt := 0.0
+			for e in foes: dealt += 99999.0 - e.hp
+			ok(dealt > 0.0 if f != "spring" else regen > 0.0, "%s, cast as %s, does its work" % [id, f])
+	P.forms = {"ember": "lance"}
+	P.spells.ember.lv = 2
+	ok(G.spells.form("ember").is_empty(), "a form needs level 3")
+	P.forms = {}
+	# every arcana, alone, through a scrap
+	for a in Lore.ARCANA:
+		quiet_field()
+		P.arcana = [a]
+		G.player.resize()
+		var foes := crowd(4, "slime", 40.0)
+		crowd(2)
+		cast("frost")
+		step(12)
+		cast("storm")
+		G.player.dash()
+		step(10)
+		G.player.inv = 0.0
+		G.player.try_parry()
+		G.director._safe = false
+		G.player.hurt(1.0, G.director.enemies[-1])
+		for e in foes:
+			if is_instance_valid(e) and not e.dead: slay(e)
+		step(60)
+		calm_menus()
+		ok(G.player.alive and G.director.enemies.size() < 20, "%s survives a scrap" % a)
+	P.arcana = ["blood"]
+	quiet_field()
+	G.player.mana = 0.0
+	G.player.hp = P.max_hp()
+	ok(G.spells.ready_state("nova") == "", "Blood Magic casts on empty")
+	G.main.cast_sigil({"id": "nova", "q": 0.9, "dir": Vector2(0, -1), "ideal": PackedVector2Array()})
+	ok(G.player.hp < P.max_hp() and G.player.hp > 0.0, "and charges health for it")
+	G.player.hp = 5.0
+	G.spells.cds.clear()
+	G.player.mana = 0.0
+	ok(G.spells.ready_state("nova") == "mana", "but never the last of it")
+	P.arcana = ["popcorn"]
+	quiet_field()
+	var row := crowd(5, "slime", 10.0)
+	for e in row:
+		e.position = G.player.position + Vector3(0, 0, -5)
+		e.hp = 3.0
+	slay(row[0])
+	step(30)
+	ok(row.all(func(e): return not is_instance_valid(e) or e.dead), "one death sets off the wounded around it")
+	P.arcana = []
+	P.level = 26
+	ok(P.arcana_due() and P.roll_arcana().size() == 3, "a high-level save is owed its arcana")
+	P.arcana = ["giant"]
+	ok(not "sprite" in P.roll_arcana(18), "nobody is huge and tiny at once")
+	P.arcana = []
+	G.player.resize()
+	# style: variety climbs, repetition doesn't
+	var climb := []
+	for spells in [["frost", "stone", "storm", "gale", "meteor", "serpent"], ["frost", "frost", "frost", "frost", "frost", "frost"]]:
+		quiet_field()
+		crowd(3)
+		step(2)
+		for id in spells:
+			G.director.on_cast(id, 0.9, Vector2.UP)
+		climb.append(G.director.style)
+	ok(climb[0] > climb[1] * 2.0 and G.director.style_mult() >= 1.0, "mixing spells builds style, repeating them doesn't (%.0f, %.0f)" % climb)
+	# omens
+	for o in Lore.OMENS:
+		quiet_field()
+		G.director.start_omen(o)
+		G.director._pack(G.player.position + Vector3(0, 0, -8), 0, 4)
+		for i in 6:
+			cast("ember")
+			G.player.hp = P.max_hp()
+			step(15)
+		calm_menus()
+		ok(G.director.has_omen(o), "%s holds" % o)
+	G.director.omen = ""
+	# events, won and lost
+	for k in ["downpour", "ley", "cursed", "titan", "rival", "nemesis", "echo"]:
+		for win in [true, false]:
+			quiet_field()
+			P.nemesis = {"name": "Grix", "type": "boar", "level": 5, "kills": 1}
+			G.director._start_event(k)
+			var ev: Dictionary = G.director.event
+			ok(ev.get("k", "") == k, "%s starts" % k)
+			if ev.is_empty(): continue
+			var won: int = P.stats.events
+			if ev.has("act") and win: ev.act.f.call()
+			if not win: ev.t = 0.4
+			for i in 220:
+				if G.director.event.is_empty(): break
+				G.player.hp = P.max_hp()
+				G.player.alive = true
+				if win and k == "ley": G.player.position = ev.pos
+				if win and k == "echo":
+					G.director.event.show = 0.0
+					G.director.tear_cast(ev.seq[ev.i])
+				elif win:
+					for e in G.director.enemies.duplicate():
+						if not e.dead: slay(e)
+				step(10)
+				calm_menus()
+			ok(G.director.event.is_empty() and P.stats.events == won + int(win), "%s can be %s" % [k, "won" if win else "lost"])
+			if k == "nemesis": ok(P.nemesis.is_empty() == win, "a nemesis dies once, or comes back")
+	quiet_field()
+	G.director._start_event("echo")
+	G.director.event.show = 0.0
+	var right: String = G.director.event.seq[0]
+	G.director.tear_cast(right)
+	G.director.tear_cast(right)
+	ok(G.director.event.i == 0 and G.director.event.show > 0.0, "a wrong sigil makes the stone show you again")
+	# what kills you comes back
+	quiet_field()
+	P.nemesis = {}
+	G.player.blame_on(G.director.spawn("boar", 4, G.player.position + Vector3(3, 0, 0)))
+	G.director.on_death()
+	ok(P.nemesis.get("type", "") == "boar" and P.nemesis.kills == 1, "your killer becomes a nemesis")
+	G.player.blame.nemesis = true
+	G.director.on_death()
+	ok(P.nemesis.kills == 2, "and grows bolder each time")
+	P.nemesis = {}
+	# Rift rooms and blessings
+	for kind in Lore.ROOMS:
+		G.director.enter_rift()
+		step(5)
+		ok(G.director.bless == 1, "the Rift starts with a blessing")
+		if kind == "boss": G.director.floor_n = 4
+		G.director.next_floor("calm" if kind == "fight" else "", kind)
+		var hp: float = P.max_hp()
+		ok(G.world.walkable(G.player.position.x, G.player.position.z), "a %s room has a floor" % kind)
+		for i in 200:
+			G.player.hp = hp
+			step(8)
+			calm_menus()
+			if kind != "hold":
+				for e in G.director.enemies.duplicate():
+					if not e.dead: slay(e)
+			if G.director.floor_clear: break
+		ok(G.director.floor_clear and G.director.bless == Lore.ROOMS[kind].bless, "%s can be cleared, and pays %d" % [kind, Lore.ROOMS[kind].bless])
+		ok(G.hud.menus._doors(2).size() == 4, "three doors and a way home")
+	for id in Lore.BLESSINGS: P.run[id] = 1
+	var strong: float = P.power()
+	crowd(4, "boar", 200.0)
+	for id in ["frost", "storm", "ember", "stone"]:
+		G.player.hp = P.max_hp()
+		cast(id)
+		step(25)
+	G.director.leave_rift()
+	ok(P.run.is_empty() and P.power() < strong, "blessings stay in the Rift")
+	calm_menus()
+	# rulers again, worse
+	P.nightmares = {}
+	var q: Dictionary = G.world.poi("boss", "bramblemaw")
+	P.bosses.append("bramblemaw")
+	for tier in [1, 5]:
+		quiet_field()
+		G.main.warp(Vector3(q.x, 0, q.z + 9))
+		P.nightmares = {} if tier == 1 else {"bramblemaw": 4}
+		ok(G.director._offer(q).text.begins_with("Nightmare"), "a beaten ruler can be fought again")
+		G.director._offer(q).f.call()
+		ok(G.director.nightmare == tier and G.director.muts.size() == Lore.NIGHTMARES[tier - 1].muts.size(), "nightmare %d has its rules" % tier)
+		for i in 400:
+			if G.director.boss == null: break
+			G.player.hp = P.max_hp()
+			G.player.alive = true
+			G.main.state = "play"
+			step(8)
+			var bs = G.director.boss
+			if bs:
+				if bs.locks.size() > 0: G.director.try_unlock(bs.locks[0])
+				elif not bs.hidden: bs.damage(bs.max_hp * 0.03, "ember", {"quiet": true})
+		calm_menus()
+		ok(G.director.boss == null and P.nightmares.get("bramblemaw", 0) == tier and G.director.muts.is_empty(), "nightmare %d can be ended" % tier)
+	P.bosses.erase("bramblemaw")
+	for w in ["arcana", "news", "contracts", "spells", "satchel"]:
+		P.arcana = ["moons"]
+		G.main.state = "play"
+		G.hud.open(w)
+		G.hud.resume()
+	P.arcana = []
+	P.nightmares = {"bramblemaw": 2}
+	P.forms = {"ember": "lance"}
+	quiet_field()
+
+
 func worlds() -> void:
 	G.player.alive = true      # the last ruler may have landed a blow on its way out
 	for w in [1, 2, 3, 0]:
@@ -634,7 +857,14 @@ func worlds() -> void:
 	var b: Dictionary = G.world.poi("boss", "roc_queen")
 	ok(G.director._offer(b).text.begins_with("Sealed"), "one beacon is not enough to wake a ruler")
 	P.beacons.append("r6_other")
-	ok(G.director._offer(b).text.begins_with("Wake"), "two are")
+	P.deeds = {}
+	ok(G.director._offer(b).text.contains("0 of 5 deeds"), "a ruler waits for deeds as well")
+	G.director.region = 6
+	for k in Lore.DEEDS.keys().slice(0, 5):
+		P.progress(k, Lore.DEEDS[k].n)
+	ok(P.proven(6) and not P.proven(7) and G.director._offer(b).text.begins_with("Wake"), "beacons and five kinds of deed wake it")
+	var asked: Dictionary = P.objective()
+	ok(not asked.is_empty(), "there is always something to do next")
 	P.bosses.append("roc_queen")
 	var n0: int = P.pets.size() + P.nests.size()
 	G.director._hatch(G.world.poi("nest"))

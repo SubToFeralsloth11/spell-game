@@ -48,6 +48,90 @@ var _glyph_mat := {}
 var _lures: Array = []         # golems and mirror images monsters would rather chase
 var trial_b := {}              # the beacon being lit: {q, wave, wait}
 var pet: Familiar
+var omen := ""                 # the rule the open world is under right now
+var style := 0.0               # 0..100, rises with variety and skill
+var nightmare := 0             # 1..5 while a beaten ruler is fought again
+var room := {}                 # the Rift room: {k, t, tick, types}
+var room_poi := {}
+var bless := 0                 # blessings waiting to be picked
+
+
+# What Wilds fills in.
+func style_rank() -> int:
+	return 0
+
+
+func style_mult() -> float:
+	return 1.0
+
+
+func add_style(_n: float) -> void:
+	pass
+
+
+func on_cast(_id: String, _q: float, _dir2: Vector2) -> void:
+	pass
+
+
+func on_crit(_e: Enemy) -> void:
+	pass
+
+
+func on_dash() -> void:
+	pass
+
+
+func on_parry() -> void:
+	pass
+
+
+func on_hurt(_src) -> void:
+	pass
+
+
+func on_death() -> void:
+	pass
+
+
+func _on_kill(_e: Enemy) -> void:
+	pass
+
+
+func _spawned(_e: Enemy) -> void:
+	pass
+
+
+func _loot_k() -> float:
+	return 1.0
+
+
+func _pack_k() -> float:
+	return 1.0
+
+
+func _more_events() -> Array:
+	return []
+
+
+func _more_event(_k: String, _p: Vector3) -> Dictionary:
+	return {}
+
+
+func _more_event_update(_dt: float) -> void:
+	pass
+
+
+func _room_start(_c: Vector3, _lim: float) -> void:
+	pass
+
+
+func _room_update(_dt: float, _c: Vector3, _lim: float) -> void:
+	pass
+
+
+## Omens belong to the open world. Rulers and the Rift have rules of their own.
+func has_omen(id: String) -> bool:
+	return omen == id and not rift_on and boss == null
 
 
 ## Where this monster should run instead of at you, or INF.
@@ -66,9 +150,15 @@ func reset() -> void:
 	hazards.clear()
 	steer.clear()
 	drops.clear()
+	for w: Dictionary in waves:
+		G.fx.tele_free(w.m)
 	waves.clear()
-	event = {}
+	_clear_event()
 	event_cd = 45.0
+	nightmare = 0
+	room = {}
+	bless = 0
+	P.run = {}
 	boss = null
 	boss_poi = {}
 	rift_on = false
@@ -121,6 +211,7 @@ func spawn(type: String, lv: int, pos: Vector3) -> Enemy:
 	if has_mut("horde"):
 		e.max_hp *= 0.5
 		e.hp = e.max_hp
+	_spawned(e)
 	return e
 
 
@@ -144,7 +235,9 @@ func _pack(at: Vector3, reg: int, n: int, group := "", elite := 0.0) -> Array:
 			types.append(near.pick_random())
 	var out := []
 	var lv := enemy_level(reg)
-	var budget := n
+	var budget := maxi(int(n * _pack_k()), 1)
+	if has_omen("bloodmoon"):
+		elite *= 2.0
 	while budget > 0:
 		var ty: String = types.pick_random()
 		var big: bool = DB.ENEMIES[ty].hp > (120 if reg < 6 else 180)
@@ -199,6 +292,7 @@ func killed(e: Enemy, spell: String) -> void:
 	G.fx.burst(pos + Vector3(0, e.height * 0.4, 0), col.darkened(0.2), 9, 7.0, 0.35, 0.8, Fx.SHARD, 16.0, 0.2)
 	G.fx.p(Fx.SMOKE, pos + Vector3(0, 0.6, 0), Vector3(0, 1, 0), e.radius * 2.0, e.radius * 4.0, 0.6, Color(col.darkened(0.5), 0.6), 0.0, 1.0, 0.0)
 	P.stats.kills += 1
+	_on_kill(e)
 	P.progress("kill", 1)
 	P.progress("kill_type", 1, e.id)
 	P.progress("nohit", 1)
@@ -215,8 +309,8 @@ func killed(e: Enemy, spell: String) -> void:
 		_boss_down(e)
 		return
 	var k := (3.0 if e.elite else 1.0) * (0.4 if e.mini else 1.0)
-	P.add_xp(int(ceil(e.def.xp * (1.0 + (e.level - 1) * 0.1) * k)))
-	var g := int(ceil(e.def.gold * (1.0 + e.level * 0.05) * k * (2.0 if P.inked.get(spell, "") == "gilded" else 1.0) * (2.0 if has_mut("champions") else 1.0)))
+	P.add_xp(int(ceil(e.def.xp * (1.0 + (e.level - 1) * 0.1) * k * e.get_meta("xp", 1.0))))
+	var g := int(ceil(e.def.gold * (1.0 + e.level * 0.05) * k * (2.0 if P.inked.get(spell, "") == "gilded" else 1.0) * (2.0 if has_mut("champions") else 1.0) * _loot_k()))
 	drop("gold", pos, g)
 	if randf() < 0.35 * k:
 		drop("essence", pos, int(ceil((2 + e.level * 0.35) * k)))
@@ -515,7 +609,7 @@ func update(dt: float) -> void:
 		if not rift_on and boss == null and P.tutorial >= 3:
 			var warn := "" if P.level + 3 >= DB.REGION_LEVEL[reg] else "Level %d monsters. Tread softly" % DB.REGION_LEVEL[reg]
 			G.hud.banner(DB.REGIONS[reg], warn, DB.REGION_COLOR[reg])
-	Sfx.music("boss" if boss else ("battle" if rift_on or (enemies.size() > 4 and in_combat()) or event.get("k", "") in ["ambush", "tear"] else DB.REGION_MUSIC[reg]))
+	Sfx.music("boss" if boss else ("battle" if rift_on or (enemies.size() > 4 and in_combat()) or event.get("k", "") in ["ambush", "tear", "titan", "rival", "nemesis", "ley"] or event.get("wave", 0) > 0 else DB.REGION_MUSIC[reg]))
 
 
 # ---------------------------------------------------------------- places
@@ -663,11 +757,13 @@ func _scan_pois() -> void:
 			best = q
 	if event.get("k", "") == "merchant" and G.dist(event.pos, pp) < 5.0:
 		action = {"text": "Trade", "f": func(): G.hud.open("shop")}
+	elif event.has("act") and G.dist(event.pos, pp) < 5.0:
+		action = event.act
 	elif best.is_empty() or not enemies.is_empty() and in_combat() and best.kind != "boss":
 		action = {}
 	else:
 		action = _offer(best)
-	if rift_on and floor_clear or P.tutorial < 3:
+	if rift_on or P.tutorial < 3:
 		action = {}
 	if P.home == Vector3(0, 0, 9) and P.waystones.is_empty():
 		P.waystones.append(G.world.poi("waystone").id)
@@ -712,9 +808,13 @@ func _offer(q: Dictionary) -> Dictionary:
 			if boss: return {}
 			if q.boss in P.bosses and teach != "" and (not P.spells.has(teach) or int(P.spells[teach].stars) < 3):
 				return {"text": "Master Trial: %s" % DB.SPELLS[teach].name, "f": func(): G.hud.trial(teach)}
-			if q.boss in P.bosses: return {}
+			if q.boss in P.bosses:
+				var tier := mini(int(P.nightmares.get(q.boss, 0)) + 1, 5)
+				return {"text": "Nightmare %s: %s" % [Lore.NUMERALS[tier - 1], DB.BOSSES[q.boss].name], "f": func(): start_boss(q.boss, q, tier)}
 			if DB.has_beacons(q.boss) and P.lit_beacons(q.region) < 2:
 				return {"text": "Sealed: %d of 2 beacons lit" % P.lit_beacons(q.region), "f": func(): G.hud.banner("The way is dark", "Light both beacons in %s first" % DB.REGIONS[q.region], Color("ffb43a"))}
+			if not P.proven(q.region):
+				return {"text": "Sealed: %d of %d deeds done" % [P.deeds_done(q.region), P.deeds_need(q.region)], "f": func(): G.hud.open("contracts")}
 			return {"text": "Wake %s (level %d)" % [DB.BOSSES[q.boss].name, DB.BOSSES[q.boss].lv], "f": func(): start_boss(q.boss, q)}
 		"waystone":
 			return {"text": "Travel", "f": func(): G.hud.open("map")}
@@ -965,6 +1065,7 @@ func puzzle_cast(id: String) -> void:
 	Sfx.play("res%d" % (n.size() + 1), 0.0, 1.0, 0.0)
 	if n.size() == 4:
 		P.runes.append(q.id)
+		P.progress("runes", 1)
 		G.hud.banner("The stones wake", "A gift, and a little more magic", Color("8ff2ff"))
 		Sfx.play("learn")
 		P.add_xp(20 + P.level * 8)
@@ -1057,6 +1158,8 @@ func _update_event(dt: float) -> void:
 			if is_instance_valid(event.node):
 				event.node.animate("biped", dt, 0.0)
 				event.node.rotation.y = lerp_angle(event.node.rotation.y, atan2(pp.x - event.pos.x, pp.z - event.pos.z), dt * 4.0)
+		_:
+			_more_event_update(dt)
 	if event.is_empty():
 		return
 	if event.t <= 0.0 or G.dist(event.pos, pp) > 70.0:
@@ -1072,18 +1175,21 @@ func _spot_near(c: Vector3, r: float) -> Vector3:
 
 
 func _start_event(force := "") -> void:
-	var kinds := ["starfall", "imp", "race", "ambush", "merchant", "tear"]
-	kinds.erase(P.get_meta("last_event", ""))
+	var kinds := ["starfall", "imp", "race", "ambush", "merchant", "tear"] + _more_events()
+	# None of the last three, so a stretch of road never deals the same hand twice.
+	var past: Array = P.get_meta("past_events", [])
+	kinds = kinds.filter(func(x): return not x in past)
 	if P.deck.size() < 3 or P.level < 4:
 		kinds.erase("tear")
 	if P.gold < 60:
 		kinds.erase("merchant")
 	var k: String = force if force != "" else kinds.pick_random()
-	P.set_meta("last_event", k)
 	var p := _ring_spot(12.0, 18.0)
 	if p == Vector3.INF:
 		event_cd = 6.0
 		return
+	past.append(k)
+	P.set_meta("past_events", past.slice(-3))
 	p.y = G.world.ground(p.x, p.z)
 	match k:
 		"starfall":
@@ -1122,6 +1228,9 @@ func _start_event(force := "") -> void:
 			var kn: Array = P.deck.duplicate()
 			kn.shuffle()
 			event = {"k": k, "t": 55.0, "pos": p, "tick": 0.6, "seal": [kn[0], kn[1], kn[2 % kn.size()], kn[3 % kn.size()]], "text": "A tear in the world. Draw it shut", "col": Color("c06bff"), "ambient": false}
+		_:
+			event = _more_event(k, p)
+			event.merge({"k": k, "pos": p, "ambient": false})
 	G.hud.banner(event.text, "", event.col)
 	Sfx.play("warn")
 
@@ -1150,28 +1259,35 @@ func _event_win() -> void:
 		drop("gold", pos + G.player.face * 2.0, 6 + P.level * 2)
 	for i in 4:
 		drop("essence", pos + G.player.face * 2.0, 5 + P.level)
-	G.hud.banner({"starfall": "Pockets full of sky", "imp": "Caught it", "race": "Faster than light", "ambush": "Ambush broken", "tear": "The tear is closed"}.get(event.k, "Done"), "", c)
+	G.hud.banner({"starfall": "Pockets full of sky", "imp": "Caught it", "race": "Faster than light", "ambush": "Ambush broken", "tear": "The tear is closed"}.get(event.k, event.get("won", "Done")), "", c)
 	Sfx.play("chest")
-	reward_relic(0.22)
+	reward_relic(event.get("relic", 0.22))
 	_event_end(true)
 	P.save_game()
 
 
 func _event_end(quiet := false) -> void:
 	if not quiet:
-		G.hud.toast({"imp": "The imp got away.", "race": "The wisp faded.", "starfall": "The sky is quiet again.", "tear": "The tear closed on its own."}.get(event.k, "It passed."), Color("b8c0cc"))
-	if event.k == "merchant" and is_instance_valid(event.node):
-		G.fx.burst(event.pos + Vector3(0, 1, 0), Color("ffcf5a"), 16, 6.0, 0.5)
-		event.node.queue_free()
+		G.hud.toast({"imp": "The imp got away.", "race": "The wisp faded.", "starfall": "The sky is quiet again.", "tear": "The tear closed on its own."}.get(event.k, event.get("lost", "It passed.")), Color("b8c0cc"))
+	if event.has("node"):
+		G.fx.burst(event.pos + Vector3(0, 1, 0), event.col, 16, 6.0, 0.5)
 	for e: Enemy in enemies.duplicate():
 		if e.group == "imp":
 			enemies.erase(e)
 			e.queue_free()
-		elif e.group in ["tear", "ambush"]:
+		elif e.group in ["tear", "ambush", "event", "rain", "ley"]:
 			e.group = ""
 	drops = drops.filter(func(d): return d.k != "shard")
+	_clear_event()
+	event_cd = randf_range(45.0, 80.0)
+
+
+## Forgets the event and whatever it put in the world.
+func _clear_event() -> void:
+	if is_instance_valid(event.get("node")):
+		event.node.queue_free()
+	G.fx.tele_free(event.get("mark"))
 	event = {}
-	event_cd = randf_range(55.0, 95.0)
 
 
 func _stock() -> Array:
@@ -1187,8 +1303,9 @@ func _stock() -> Array:
 
 
 # ---------------------------------------------------------------- bosses
-func start_boss(id: String, q: Dictionary) -> void:
+func start_boss(id: String, q: Dictionary, nm := 0) -> void:
 	clear_enemies()
+	nightmare = nm
 	if not event.is_empty():
 		_event_end(true)
 	action = {}
@@ -1200,13 +1317,19 @@ func start_boss(id: String, q: Dictionary) -> void:
 	var lv: int = DB.BOSSES[id].lv
 	if rift_on:
 		lv = maxi(P.level, 5) + floor_n / 2
+	elif nm > 0:
+		lv = maxi(P.level, lv) + nm * 2
+		muts = Lore.NIGHTMARES[nm - 1].muts.duplicate()
 	boss.setup_boss(id, lv, Vector3(at.x, G.world.ground(at.x, at.z), at.z))
+	if nm > 0:
+		boss.max_hp *= 1.0 + nm * 0.15
+		boss.hp = boss.max_hp
 	enemies.append(boss)
 	G.world.storm = 1.0
 	Sfx.play("roar")
 	G.fx.explosion(boss.position, DB.BOSSES[id].col, 7.0)
 	G.fx.add_shake(1.0)
-	G.hud.banner(DB.BOSSES[id].name, DB.BOSSES[id].title, DB.BOSSES[id].col)
+	G.hud.banner(DB.BOSSES[id].name, "Nightmare %s. %s" % [Lore.NUMERALS[nm - 1], Lore.NIGHTMARES[nm - 1].t] if nm > 0 else DB.BOSSES[id].title, DB.BOSSES[id].col)
 
 
 func _boss_down(b: Boss) -> void:
@@ -1236,6 +1359,19 @@ func _boss_down(b: Boss) -> void:
 	P.add_xp(120 + b.level * 45)
 	if rift_on:
 		return
+	if nightmare > 0:
+		var tier := nightmare
+		var fresh := tier > int(P.nightmares.get(id, 0))
+		nightmare = 0
+		muts = []
+		P.nightmares[id] = maxi(tier, int(P.nightmares.get(id, 0)))
+		P.give_ink(DB.INKS.keys().pick_random())
+		P.add_essence((120 + P.level * 8) * tier)
+		G.hud.banner("Nightmare %s ended" % Lore.NUMERALS[tier - 1], "Ink, and a mountain of essence", b.def.col)
+		Sfx.play("learn")
+		reward_relic(1.0 if fresh else 0.25)
+		P.save_game()
+		return
 	var first := not id in P.bosses
 	if first:
 		P.bosses.append(id)
@@ -1261,41 +1397,68 @@ func enter_rift() -> void:
 	floor_n = 0
 	muts = []
 	rift_bonus = 0.0
+	bless = 1                  # one for the road
 	var a := G.world.poi("arena")
+	room_poi = a
 	G.main.warp(Vector3(a.x, 0, a.z + 10.0))
 	G.world.storm = 0.4
 	floor_clear = true
 	floor_wait = 1.4
 
 
-func next_floor(mut: String) -> void:
+func rift_level() -> int:
+	return maxi(P.level, 3) + floor_n * 2 / 3
+
+
+## How far from the middle of a Rift room you can go.
+func _room_rad() -> float:
+	return minf(room_poi.rad, 31.0)
+
+
+## Steps through a door. The Rift borrows the arenas of the whole island, a different one each floor.
+func next_floor(mut: String, kind := "fight") -> void:
 	floor_n += 1
-	muts = [mut]
-	rift_bonus += DB.MUTATORS[mut].bonus
-	floor_clear = false
-	var a := G.world.poi("arena")
-	var c := Vector3(a.x, 0, a.z)
-	G.hud.banner("Floor %d" % floor_n, DB.MUTATORS[mut].name, Color("ff5d8f"))
 	if floor_n % 5 == 0:
+		kind = "boss"
+	muts = [mut] if mut != "" else []
+	rift_bonus += DB.MUTATORS[mut].bonus if mut != "" else 0.0
+	floor_clear = false
+	bless = Lore.ROOMS[kind].bless
+	var last: String = room_poi.get("id", "")
+	room_poi = G.world.poi("arena") if kind == "boss" else G.world.pois.filter(func(q): return q.kind in ["arena", "boss"] and q.id != last).pick_random()
+	var a := room_poi
+	var c := Vector3(a.x, 0, a.z)
+	var lim := _room_rad()
+	G.main.warp(c + Vector3(0, 0, lim * 0.45))
+	for d: Dictionary in drops:      # nothing you earned gets left behind
+		d.p = G.player.position + Vector3(0, 1, 0)
+	G.hud.banner("Floor %d" % floor_n, Lore.ROOMS[kind].name + (". " + DB.MUTATORS[mut].name if mut != "" else ""), Lore.ROOMS[kind].col)
+	room = {"k": kind, "t": 0.0, "tick": 0.6}
+	if kind == "boss":
 		var ids := DB.BOSSES.keys().filter(func(b): return b in P.bosses or b == "bramblemaw")
 		start_boss(ids.pick_random(), a)
 		return
 	var n := (3 + floor_n / 2) * (2 if mut == "horde" else 1)
-	if mut == "giants":
-		n = 2 + floor_n / 4
+	if mut == "giants" or kind == "hall":
+		n = 3 + floor_n / 4
 	n = mini(n, 14)
 	var all := DB.ENEMIES.keys().filter(func(k): return k != "imp" and DB.REGION_LEVEL[DB.ENEMIES[k].region] <= maxi(P.level, 20) + 4)
 	all.shuffle()
 	all = all.slice(0, 3)
+	room.types = all
+	_room_start(c, lim)
+	if not kind in ["fight", "hall"]:
+		floor_wait = 1.0
+		return
 	for i in n:
 		G.spells.later(0.6 + i * 0.35, func():
 			if not rift_on: return
 			var t := randf() * TAU
-			var p := c + Vector3(cos(t), 0, sin(t)) * randf_range(8, 24)
-			var e := spawn(all.pick_random(), maxi(P.level, 3) + floor_n / 2, p)
+			var p := c + Vector3(cos(t), 0, sin(t)) * randf_range(8, lim - 3.0)
+			var e := spawn(all.pick_random(), rift_level(), p)
 			e.awake = true
 			e.group = "rift"
-			if mut == "giants":
+			if mut == "giants" or kind == "hall":
 				e.make_elite()
 			elif mut == "sealed":
 				e.make_elite("sealed")
@@ -1307,12 +1470,14 @@ func next_floor(mut: String) -> void:
 
 
 func _update_rift(dt: float) -> void:
-	var a := G.world.poi("arena")
-	var c := Vector3(a.x, 0, a.z)
-	var rel := G.flat(G.player.position) - c
-	if rel.length() > 31.0:
-		var q := c + rel.normalized() * 31.0
-		G.player.position = Vector3(q.x, G.player.position.y, q.z)
+	var c := Vector3(room_poi.x, 0, room_poi.z)
+	var lim := _room_rad()
+	for who: Node3D in [G.player] + enemies:
+		var rel := G.flat(who.position) - c
+		if rel.length() > lim and who != boss:
+			var q := c + rel.normalized() * lim
+			who.position = Vector3(q.x, who.position.y, q.z)
+	_room_update(dt, c, lim)
 	floor_wait -= dt
 	if (has_mut("starrain") or has_mut("minefield")) and not floor_clear:
 		_mut_rain -= dt
@@ -1328,7 +1493,8 @@ func _update_rift(dt: float) -> void:
 		floor_clear = true
 		floor_wait = 1.8
 		P.stats.rift_best = maxi(P.stats.rift_best, floor_n)
-		G.player.heal(P.max_hp() * 0.2)
+		P.progress("room", 1)
+		G.player.heal(P.max_hp() * (0.0 if Lore.ROOMS[room.k].get("free", false) else 0.15))
 		P.add_xp(20 + P.level * 6)
 		var e := P.add_essence(int((14 + floor_n * 5) * (1.0 + rift_bonus)))
 		G.hud.banner("Floor %d clear" % floor_n, "+%d essence" % e, Color("7fe9ff"))

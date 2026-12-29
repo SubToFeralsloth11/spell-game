@@ -45,9 +45,9 @@ func _ready() -> void:
 	await get_tree().process_frame
 	G.fx = Fx.new()
 	add_child(G.fx)
-	G.spells = Grimoire.new()
+	G.spells = Forms.new()
 	add_child(G.spells)
-	G.director = Director.new()
+	G.director = Wilds.new()
 	add_child(G.director)
 	G.player = Player.new()
 	add_child(G.player)
@@ -105,6 +105,7 @@ func start(fresh: bool) -> void:
 		var s: Dictionary = P.settings
 		P.reset()
 		P.settings = s
+		P.news = Menus.NEWS
 	P.started = true
 	G.director.reset()
 	G.spells.clear()
@@ -114,6 +115,8 @@ func start(fresh: bool) -> void:
 		P.tutorial = 0
 	respawn()
 	P.save_game()
+	if P.news < Menus.NEWS and not G.test_mode:
+		G.hud.open("news")
 
 
 func respawn() -> void:
@@ -121,6 +124,7 @@ func respawn() -> void:
 	cross(P.world)
 	P.home = home
 	G.player.rig.dress(P.outfit)
+	G.player.resize()
 	G.player.alive = true
 	G.player.rig.rotation = Vector3.ZERO
 	G.player.surge = 0.0
@@ -189,6 +193,7 @@ func warp(to: Vector3) -> void:
 func player_died() -> void:
 	state = "dead"
 	P.stats.deaths += 1
+	G.director.on_death()
 	Sfx.play("die")
 	hitstop(0.35, 0.2)
 	G.fx.burst(G.player.position + Vector3(0, 1, 0), Color("ff6b5e"), 24, 8.0, 0.6, 1.0)
@@ -289,6 +294,8 @@ func _process(real: float) -> void:
 				P.save_game()
 		if P.pending_levels > 0 and state == "play" and not G.director.in_combat():
 			G.hud.open("level")
+		elif state == "play" and P.arcana_wait <= 0.0 and P.arcana_due() and not G.director.in_combat() and not G.director.rift_on and G.director.event.is_empty() and not G.test_mode:
+			G.hud.open("arcana")
 	elif state == "title":
 		G.now += dt
 		G.player.rig.update(dt, 0.0)

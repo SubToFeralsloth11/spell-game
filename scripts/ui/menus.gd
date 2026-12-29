@@ -2,6 +2,8 @@ class_name Menus
 extends Control
 ## Every full-screen page: title, book, map, smith, shop, level-up, gate, Rift, results.
 
+const NEWS := 1                # bump when there is a new page for returning players
+
 var closable := true
 var _root: Control
 var _tab := "spells"
@@ -65,6 +67,8 @@ func open(what: String) -> void:
 		"pause": book(_tab)
 		"spells", "satchel", "contracts", "map", "settings": book(what)
 		"level": level_up()
+		"arcana": arcana()
+		"news": news()
 		"shop": shop()
 		"smith": smith()
 		"gate": gate()
@@ -253,6 +257,8 @@ func _tab_spells(p: Control) -> void:
 			if P.inked.has(id):
 				var ink: Dictionary = DB.INKS[P.inked[id]]
 				t.add_child(UI.label("%s: %s" % [ink.name, ink.desc], 20, ink.col, null, true))
+			if Lore.FORMS.has(id):
+				_forms(t, id)
 			var side := UI.vbox(6)
 			side.size_flags_horizontal = SIZE_SHRINK_END
 			side.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -302,6 +308,32 @@ func _tab_spells(p: Control) -> void:
 		var d: Dictionary = DB.REACTIONS[r]
 		var known = r in P.reactions
 		v.add_child(UI.label("%s: %s" % [d.name if known else "???", d.hint], 21, d.color if known else UI.DIM, null, true))
+
+
+## The other ways a spell can be cast.
+func _forms(t: Container, id: String) -> void:
+	var col: Color = DB.SPELLS[id].color
+	if int(P.spells[id].lv) < Lore.FORM_LEVEL:
+		t.add_child(UI.label("Two other forms open at level %d" % Lore.FORM_LEVEL, 20, UI.DIM, null, true))
+		return
+	var now: String = P.forms.get(id, "")
+	t.add_child(UI.label(Lore.FORMS[id][now].desc if now != "" else "Cast it another way:", 20, UI.GOLD, null, true))
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	row.add_theme_constant_override("v_separation", 8)
+	t.add_child(row)
+	for f in [""] + Lore.FORMS[id].keys():
+		var b := UI.button(Lore.FORMS[id][f].name if f != "" else "Plain", func():
+			if f == "":
+				P.forms.erase(id)
+			else:
+				P.forms[id] = f
+			P.save_game()
+			_refresh_keep("spells"))
+		if f == now:
+			b.add_theme_stylebox_override("normal", UI.box(UI.PANEL, col, 10, 2, 16, 10))
+			b.add_theme_color_override("font_color", col)
+		row.add_child(b)
 
 
 func _refresh_keep(tab: String) -> void:
@@ -387,6 +419,20 @@ func _tab_satchel(p: Control) -> void:
 		h.add_child(t)
 		t.add_child(UI.label(d.name + ("  (worn)" if on else ""), 22, d.col))
 		t.add_child(UI.label(d.desc, 18, UI.TEXT, null, true))
+	if not P.arcana.is_empty():
+		v.add_child(UI.label("Arcana", 28, UI.TEXT, UI.display))
+		for id in P.arcana:
+			v.add_child(UI.label("%s: %s" % [Lore.ARCANA[id].name, Lore.ARCANA[id].desc], 21, Lore.ARCANA[id].col, null, true))
+		var cost := 100 + P.level * 20
+		var b := UI.button("Forget them all and choose again: %d essence" % cost, func():
+			P.essence -= cost
+			P.arcana.clear()
+			P.arcana_wait = 0.0
+			G.player.resize()
+			P.save_game()
+			G.hud.resume())
+		b.disabled = P.essence < cost
+		v.add_child(b)
 	if not P.boons.is_empty():
 		v.add_child(UI.label("Boons", 28, UI.TEXT, UI.display))
 		for id in P.boons:
@@ -397,6 +443,14 @@ func _tab_satchel(p: Control) -> void:
 func _tab_contracts(p: Control) -> void:
 	var v := UI.vbox(12)
 	p.add_child(UI.scroll(v))
+	var reg := G.director.region
+	if reg >= 0 and reg != 5:
+		v.add_child(UI.label("Deeds in %s, %d of %d" % [DB.REGIONS[reg], mini(P.deeds_done(reg), P.deeds_need(reg)), P.deeds_need(reg)], 28, DB.REGION_COLOR[reg], UI.display))
+		v.add_child(UI.label("Do any %d kinds here before its ruler can be woken." % P.deeds_need(reg), 22, UI.DIM, null, true))
+		for k in Lore.DEEDS:
+			var done := P.deed_done(reg, k)
+			v.add_child(UI.label("%s   %s" % [Lore.DEEDS[k].t, "Done" if done else "%d of %d" % [P.deed_count(reg, k), Lore.DEEDS[k].n]], 22, UI.GOOD if done else UI.TEXT, null, true))
+	v.add_child(UI.label("Contracts", 28, UI.TEXT, UI.display))
 	v.add_child(UI.label("Contracts pay out the moment you finish them. A new one takes its place.", 22, UI.DIM, null, true))
 	if P.contracts.is_empty():
 		v.add_child(UI.label("Finish the first lesson to get your first contracts.", 23))
@@ -588,6 +642,41 @@ func level_up() -> void:
 		Sfx.play("level")
 		G.player.mana = P.max_mana()
 		G.hud.resume())
+
+
+func arcana() -> void:
+	var opts := []
+	for id in P.roll_arcana():
+		var d: Dictionary = Lore.ARCANA[id]
+		opts.append({"id": id, "name": d.name, "desc": d.desc, "col": d.col, "icon": "boon"})
+	_choice("Arcana", "This one changes the rules. %d of %d." % [P.arcana.size() + 1, Lore.ARCANA_MAX], opts, func(id):
+		P.arcana.append(id)
+		P.arcana_wait = 40.0
+		if id == "pack" and G.director.pet:
+			G.director.pet.rig.scale = Vector3.ONE * 2.5
+		G.player.resize()
+		G.player.refill()
+		Sfx.play("learn")
+		P.save_game()
+		G.hud.resume())
+
+
+func news() -> void:
+	closable = false
+	_page()
+	var v := _center(860)
+	_title(v, "The island has changed", UI.GOLD, 42)
+	for l in ["Arcana: every 5 levels, pick a power that changes the rules. Yours are waiting.",
+			"Spell forms: eleven spells can now be cast two other ways. Look in the book.",
+			"The Rift has doors, new rooms, and blessings that stack until you leave.",
+			"Omens change the whole world for a while. New events, a rival, and whatever kills you will be back.",
+			"Mix your spells to raise your style rank. It adds damage and pays gold.",
+			"New rulers wait until you've done deeds in their land. Beaten ones can be fought again as Nightmares."]:
+		v.add_child(UI.label(l, 22, UI.TEXT, null, true))
+	v.add_child(UI.button("Show me", func():
+		P.news = NEWS
+		P.save_game()
+		G.hud.resume(), true))
 
 
 func relic_card(id: String) -> void:
@@ -838,10 +927,10 @@ func gate() -> void:
 	var f := UI.button("Face The Unspoken (level 28)", func():
 		G.hud.resume()
 		G.director.enter_final(), true)
-	f.disabled = seals < 5
+	f.disabled = seals < 5 or P.stats.rift_best < Lore.RIFT_GATE and not "unspoken" in P.bosses
 	v.add_child(f)
 	if f.disabled:
-		_para(v, "The Unspoken waits behind all five seals.")
+		_para(v, "The Unspoken waits behind all five seals, and floor %d of the Rift." % Lore.RIFT_GATE)
 	for w in range(1, DB.WORLDS.size()):
 		var d: Dictionary = DB.WORLDS[w]
 		var open_ := P.world_open(w)
@@ -1066,30 +1155,57 @@ func pet_card(id: String, fresh: bool) -> void:
 func rift() -> void:
 	closable = false
 	var next := G.director.floor_n + 1
-	if next == 1:
-		_choice("The Endless Rift", "Each floor, choose how it hurts. Harder choices pay more, and it adds up.", _muts(2, false), _pick_mut)
+	if G.director.bless > 0:
+		var opts := []
+		for id in P.roll_blessings():
+			var d: Dictionary = Lore.BLESSINGS[id]
+			opts.append({"id": id, "name": d.name, "desc": d.desc + (" (have %d)" % P.run_n(id) if P.run_n(id) > 0 else ""), "col": d.col, "icon": "boon"})
+		_choice("Choose a blessing", "It lasts until you leave the Rift. They stack.", opts, _pick_bless)
+	elif next == 1:
+		_choice("The Endless Rift", "Pick a door. What you clear decides what you become.", _doors(next), _pick_door)
 	else:
-		_choice("Floor %d" % next, "Essence bonus so far: +%d%%.%s" % [int(G.director.rift_bonus * 100), "  Something big is waiting." if next % 5 == 0 else ""], _muts(2, true), _pick_mut)
+		_choice("Floor %d" % next, "Essence bonus so far: +%d%%.%s" % [int(G.director.rift_bonus * 100), "  Something big is waiting." if next % 5 == 0 else ""], _doors(next), _pick_door)
 
 
-func _muts(n: int, leave: bool) -> Array:
-	var k := DB.MUTATORS.keys()
-	k.shuffle()
+func _pick_bless(id: String) -> void:
+	P.run[id] = P.run_n(id) + 1
+	G.director.bless -= 1
+	if id == "hp":
+		G.player.heal(P.max_hp() * 0.3)
+	Sfx.play("level")
+	rift()
+
+
+## Three doors and, once you are inside, the way home. At least one is a plain fight, and never two free rooms in a row.
+func _doors(next: int) -> Array:
+	var kinds := ["fight", "fight", "fight"]
+	if next % 5 != 0 and next > 1:
+		var pool := Lore.ROOMS.keys().filter(func(k): return not k in ["fight", "boss"] and not (Lore.ROOMS[k].get("free", false) and Lore.ROOMS[G.director.room.k].get("free", false)))
+		pool.shuffle()
+		for k in pool.filter(func(x): return Lore.ROOMS[x].get("free", false)).slice(1):
+			pool.erase(k)
+		kinds = ["fight"] + pool.slice(0, 2)
+	var muts := DB.MUTATORS.keys()
+	muts.shuffle()
 	var out := []
-	for id in k.slice(0, n):
-		var d: Dictionary = DB.MUTATORS[id]
-		out.append({"id": id, "name": d.name, "desc": "%s. +%d%% essence" % [d.desc, int(d.bonus * 100)], "col": Color("ff5d8f") if d.bonus > 0 else Color("8df59a"), "icon": "boon"})
-	if leave:
-		out.append({"id": "leave", "name": "Go home", "desc": "Keep everything and walk out.", "col": UI.GOLD, "icon": "boon"})
+	for i in 3:
+		var r: Dictionary = Lore.ROOMS[kinds[i]]
+		var d: Dictionary = DB.MUTATORS[muts[i]]
+		if kinds[i] == "fight":
+			out.append({"id": "fight:" + muts[i], "name": d.name, "desc": "Fight. %s. +%d%% essence" % [d.desc, int(d.bonus * 100)], "col": r.col if d.bonus > 0 else Color("8df59a"), "icon": "boon"})
+		else:
+			out.append({"id": kinds[i] + ":", "name": r.name, "desc": r.desc, "col": r.col, "icon": "boon"})
+	if next > 1:
+		out.append({"id": "leave", "name": "Go home", "desc": "Keep everything but the blessings.", "col": UI.GOLD, "icon": "boon"})
 	return out
 
 
-func _pick_mut(id: String) -> void:
+func _pick_door(id: String) -> void:
 	G.hud.resume()
 	if id == "leave":
 		G.director.leave_rift()
 	else:
-		G.director.next_floor(id)
+		G.director.next_floor(id.get_slice(":", 1), id.get_slice(":", 0))
 
 
 # ---------------------------------------------------------------- trials

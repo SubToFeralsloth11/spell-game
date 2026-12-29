@@ -25,6 +25,14 @@ Draw sigils to cast spells, start the next one on the beat, and take back a wild
 - **Perfect dodge:** dash through the moment of a hit to slow time and power up your next spell.
 - **Break:** batter elites, big monsters and rulers until the yellow bar fills, and they are stunned and wide open.
 - **Surge:** clean sigils, parries, dodges and breaks fill it. While it lasts, every spell is free.
+- **Arcana:** every five levels, choose one of three powers that change a rule. Twelve in all. The Satchel can clear them so you can choose again.
+- **Spell forms:** from spell level 3, eleven spells can be cast two other ways. Swap them freely in the book.
+- **Style:** mixing spells, parrying and dodging raise your rank from D to SS. Higher ranks hit harder, and a good fight pays out.
+- **Deeds:** a ruler can only be woken once you've done a few different kinds of deed in its region. The Contracts page lists them.
+- **Omens:** now and then the rules of the open world change for a few minutes.
+- **Nemesis:** the monster that kills you gets a name, and comes back for you.
+- **The Endless Rift:** pick a door each floor. Blessings stack until you leave. Floor 5 must be cleared before The Unspoken.
+- **Nightmares:** beaten rulers can be fought again, five times, each worse than the last.
 - **Familiars** hatch from nests. **Inks** change how a spell works. **Potions** are brewed from herbs. **Outfits** change your look. All four have someone in Lanternrest who can help.
 
 - **Moving devices:** Menu, Settings, Copy save code. On the other device choose Use save code on the title screen.

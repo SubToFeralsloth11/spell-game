@@ -41,6 +41,7 @@ class Zone:
 	var dir := Vector3.FORWARD
 	var nodes: Array = []      # extra models, freed with the zone
 	var n := 0
+	var follow := ""           # "me" stays on you, "foe" hunts the nearest monster
 	var hurt := {}
 
 var shots: Array[Shot] = []
@@ -120,11 +121,22 @@ func later(t: float, f: Callable) -> void:
 func cost(id: String) -> float:
 	if id == "ember" and P.has_relic("copper_quill") or G.player.surge_t > 0.0:
 		return 0.0
-	return DB.SPELLS[id].mana * (0.5 if P.inked.get(id, "") == "thrift" else 1.0)
+	return DB.SPELLS[id].mana * (0.5 if P.inked.get(id, "") == "thrift" else 1.0) * form(id).get("cost", 1.0)
+
+
+## The alternate form a spell is being cast in, or {} for the plain one.
+func form(id: String) -> Dictionary:
+	return Lore.FORMS[id].get(P.forms[id], {}) if P.forms.has(id) and P.spell_lv(id) >= Lore.FORM_LEVEL else {}
+
+
+## Health that Blood Magic takes to cover missing mana.
+func blood_price(short: float) -> float:
+	return short * P.max_hp() / 300.0
 
 
 func cooldown(id: String) -> float:
-	var c: float = DB.SPELLS[id].cd * P.cd_mult()
+	var f := form(id)
+	var c: float = (DB.SPELLS[id].cd * f.get("cd", 1.0) + f.get("cd_add", 0.0)) * P.cd_mult()
 	if id in DB.GRAND and P.staff == "firstword":
 		c *= 0.5
 	if id in DB.MOVES:
@@ -139,7 +151,8 @@ func ready_state(id: String) -> String:
 		return ""
 	if float(cds.get(id, 0.0)) > 0.0:
 		return "cd"
-	if G.player.mana < cost(id):
+	var short := cost(id) - G.player.mana
+	if short > 0.0 and not (P.has_arcana("blood") and G.player.hp > blood_price(short) + 1.0):
 		return "mana"
 	return ""
 
@@ -167,7 +180,10 @@ func cast(id: String, q: float, dir2: Vector2, resonance: bool, free := false, s
 		if P.has_relic("third_echo") and casts % 8 == 0:
 			c = 0.0
 			twice = true
-		pl.mana -= c
+		if c > pl.mana:
+			pl.hp = maxf(pl.hp - blood_price(c - pl.mana), 1.0)
+			G.fx.burst(pl.position + Vector3(0, 1, 0), Color("ff4f6a"), 8, 4.0, 0.4, 0.5)
+		pl.mana = maxf(pl.mana - c, 0.0)
 		if grade == "Perfect" and P.has_relic("prism_shard"):
 			pl.mana = minf(pl.mana + c * 0.25, P.max_mana())
 		cds[id] = cooldown(id) if pl.surge_t <= 0.0 else minf(DB.SPELLS[id].cd, 0.5)
@@ -182,7 +198,7 @@ func cast(id: String, q: float, dir2: Vector2, resonance: bool, free := false, s
 		mult *= (1.0 + P.boon("artist") * 0.2) * (1.3 if P.staff == "prismrod" else 1.0)
 	mult *= 1.0 + pl.chain * (0.23 if P.staff == "baton" else 0.14)
 	mult *= 1.0 + (lv - 1) * 0.16
-	mult *= P.power()
+	mult *= P.power() * G.director.style_mult()
 	match s.el:
 		"fire":
 			mult *= (1.0 + P.boon("pyre") * 0.12) * (1.3 if P.has_relic("sunstone") else 1.0) * {"emberwood": 1.25, "cinderbrand": 1.3}.get(P.staff, 1.0)
@@ -222,9 +238,10 @@ func cast(id: String, q: float, dir2: Vector2, resonance: bool, free := false, s
 			pl.rig.perform(id)
 			flourish(id, s.color, grade == "Perfect")
 	Sfx.play({"tide": "gale", "guardian": "stone", "dragon": "meteor", "nova": "star"}.get(id, id), 0.0 if not free else -7.0, 1.0 + pl.chain * 0.03)
-	call("_c_" + id, mult, q, aim, lv)
+	call("_c_" + id if form(id).is_empty() else "_f_" + str(P.forms[id]), mult, q, aim, lv)
 	if free:
 		return
+	G.director.on_cast(id, q, dir2)
 	if id in DB.MOVES:
 		pl.swift_t = 3.0
 	for d in DB.DUETS:
@@ -259,6 +276,7 @@ func _found_duet(d: String) -> void:
 	P.stats["duets"] = int(P.stats.get("duets", 0)) + 1
 	P.progress("duet", 1)
 	G.player.gain_surge(8.0)
+	G.director.add_style(12.0)
 	var c: Color = DB.DUETS[d].color
 	G.fx.number(G.player.position + Vector3(0, 3.4, 0), DB.DUETS[d].name.to_upper(), c, 1.5)
 	G.fx.ring(G.player.position + Vector3(0, 0.5, 0), c, 0.5, 5.0, 0.45)
@@ -767,6 +785,8 @@ func _hostile(s: Shot) -> bool:
 		if z.kind == "void" and P.spell_lv("void") >= 5 and G.dist(z.pos, s.pos) < z.r:
 			return true
 	if G.dist(G.player.position, s.pos) < 0.5 + s.r:
+		if s.src and is_instance_valid(s.src):
+			G.player.blame_on(s.src)
 		var r := G.player.hurt(s.dmg, null, s.parry)
 		if r == "parry":
 			_turn(s, 2.2)
@@ -792,6 +812,14 @@ func _zones(dt: float) -> void:
 	for z: Zone in zones.duplicate():
 		z.t += dt
 		z.tick -= dt
+		if z.follow == "me":
+			z.pos = G.player.position
+		elif z.follow == "foe":
+			var foe := nearest(z.pos, 16.0)
+			if foe and G.dist(foe.position, z.pos) > 0.5:
+				z.pos += G.dir_to(z.pos, foe.position) * 4.5 * dt
+		if z.follow != "" and z.tele:
+			z.tele.position = Vector3(z.pos.x, 0, z.pos.z)
 		var gy := G.world.ground(z.pos.x, z.pos.z)
 		match z.kind:
 			"gale":

@@ -22,9 +22,9 @@ func setup_boss(b: String, lv: int, pos: Vector3) -> void:
 	rig = Rig.make(def.worm[0] if def.has("worm") else b)
 	_finish(pos)
 	awake = true
-	max_hp *= 2.0
+	max_hp *= 2.4 if lv < 9 else 3.4
 	hp = max_hp
-	dmg = def.dmg * (1.0 + (lv - 1) * 0.07) * (1.0 + DB.beyond(lv) * 0.75)
+	dmg = def.dmg * (1.0 + (lv - 1) * 0.07) * (1.0 + DB.beyond(lv) * 0.75) * (1.0 + P.arcana.size() * 0.03)
 	cd = 1.6
 	if def.has("worm"):
 		for i in 8:

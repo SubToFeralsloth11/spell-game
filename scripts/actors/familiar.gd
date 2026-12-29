@@ -13,7 +13,7 @@ func setup(pet: String) -> void:
 	id = pet
 	def = DB.PETS[id]
 	rig = Rig.make(id)
-	rig.scale = Vector3.ONE * 1.35
+	rig.scale = Vector3.ONE * (2.5 if P.has_arcana("pack") else 1.35)
 	add_child(rig)
 	position = G.player.position + Vector3(1.5, 0, 1)
 	t = 1.0
@@ -39,7 +39,7 @@ func update(dt: float) -> void:
 	var look := _vel if _vel.length() > 1.0 else pl.face
 	rig.rotation.y = lerp_angle(rig.rotation.y, atan2(look.x, look.z), minf(dt * 8.0, 1.0))
 	rig.animate(def.anim, dt, _vel.length())
-	t -= dt * (1.4 if P.has_relic("whistle") else 1.0)
+	t -= dt * (1.4 if P.has_relic("whistle") else 1.0) * (2.0 if P.has_arcana("pack") else 1.0)
 	if t <= 0.0 and pl.alive:
 		t = def.every
 		call("_" + id.trim_prefix("fam_"))
