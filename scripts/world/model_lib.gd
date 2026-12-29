@@ -1,7 +1,7 @@
 class_name ModelLib
 ## Loads the baked models (built by tools/models*.py): every model as limb groups with pivots.
 
-const FILES := ["models", "models_foes", "models_more", "models_hero"]
+const FILES := ["models", "models_epic", "models_foes", "models_more", "models_hero"]
 
 static var _models := {}
 

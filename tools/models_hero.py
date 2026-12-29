@@ -1,4 +1,4 @@
-# The wizard, in every outfit, and the later staves. Run: modelz build tools/models_hero.py
+# The wizard, in every outfit. Run: modelz build tools/models_hero.py
 # Elbows, knees, hat tip and cape hem are groups of their own; rig.gd hangs them from the limb above.
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,7 +41,24 @@ def wizard(name, robe, dark, trim, cape, skin='#f0b98d', hair='#7a3b1d', boot='#
         B('head', (.11, .025, .03), (s * .10, 1.455, .225), hair, rot=(0, 0, -s * 10))
         S('head', (.07, .10, .06), (s * .245, 1.33, .0), skin, seg=6)
     S('head', .085, (0, 1.31, .245), '#e39f72' if skin == '#f0b98d' else skin, seg=7)
-    B('head', (.10, .02, .02), (0, 1.245, .215), '#a85a45')
+    chain('head', [(-.055, 1.255, .212), (-.02, 1.238, .226), (.02, 1.238, .226), (.055, 1.255, .212)], [.007, .010, .010, .007], '#a04a3a', seg=5)
+    for s in (-1, 1):
+        S('head', (.09, .05, .03), (s * .15, 1.295, .195), '#f08a78' if skin == '#f0b98d' else skin, seg=7)
+        for k in range(3):      # hair falling out from under the hat
+            rod('head', (s * (.06 + k * .075), 1.53, .17 - k * .02), (s * (.10 + k * .07), 1.45 - k * .03, .235 - k * .045), .045, .006, hair, seg=5)
+    # a scarf, wound once and thrown over the shoulder
+    T('body', .20, .055, (0, 1.115, .01), cape, rot=(6, 0, 0), seg=16)
+    B('body', (.12, .34, .04), (-.15, .95, .27), cape, rot=(-10, 0, 7), bev=.015)
+    for k in range(3):
+        B('body', (.028, .07, .03), (-.17 + (k - 1) * .04, .765, .30), trim, .1, rot=(-8, 0, 7))
+    # stitched folds and a hem of small runes
+    for i in range(10):
+        t = .55 + i * .69
+        if abs(math.cos(t)) > .45:
+            chain('skirt', [(math.cos(t) * .262, .64, math.sin(t) * .262), (math.cos(t) * .335, .46, math.sin(t) * .335), (math.cos(t) * .405, .28, math.sin(t) * .405)], [.008, .016, .022], dark, seg=4)
+    for i in range(8):
+        t = i * .7854 + .2
+        S('skirt', .032, (math.cos(t) * .378, .335, math.sin(t) * .378), glow, .8, seg=5)
     # hat
     if hat == 'point':
         V('head', [(0, 1.52), (.57, 1.47), (.59, 1.51), (.29, 1.57), (.25, 1.80), (0, 1.82)], (0, 0, -.01), robe, seg=16)
@@ -186,66 +203,4 @@ wizard('emberlord', '#5c1f24', '#2a1a1e', '#ff8a3a', '#8f1f1a', hair='#1c1416', 
 wizard('starwright', '#232a5e', '#151a3c', '#ffd166', '#3a2f7a', hair='#dfe6ff', skin='#e8bfa0', hat='star', glow='#a8c8ff', boot='#2a2f56', extra=cosmos)
 
 
-def staff(name, wood, fn, h=1.55):
-    C('m', .036, h, (0, 0, 0), wood, seg=7)
-    for y in (-.25, .1):
-        T('m', .042, .014, (0, y, 0), '#ffd166', .2, seg=8)
-    K('m', .05, .14, (0, -h / 2 - .02, 0), '#c9a13b', rot=(180, 0, 0), seg=6)
-    fn(h / 2)
-    done('staff_' + name)
-
-
-def windreed(y):
-    for i in range(3):
-        T('m', .10 + i * .06, .018, (0, y + .10 + i * .10, 0), ('#e8fff4', '#b8ffe0', '#7ff0c0')[i], .7, rot=(16 * (i - 1), 0, 14), seg=16)
-    S('m', .12, (0, y + .22, 0), '#ffffff', 1, seg=8)
-    for s in (-1, 1):
-        B('m', (.03, .40, .10), (s * .14, y + .05, 0), '#ffffff', .2, rot=(0, 0, -s * 28), bev=.01)
-
-
-def thundermaul(y):
-    B('m', (.50, .28, .28), (0, y + .14, 0), '#6a5a9c', bev=.05)
-    for s in (-1, 1):
-        B('m', (.07, .34, .34), (s * .25, y + .14, 0), '#c9b4ff', .1, bev=.03)
-    for z in (-.15, .15):
-        B('m', (.07, .16, .02), (.03, y + .19, z), '#ffe95c', 1, rot=(0, 0, 24))
-        B('m', (.07, .16, .02), (-.03, y + .08, z), '#ffe95c', 1, rot=(0, 0, 24))
-
-
-def prismrod(y):
-    K('m', .19, .34, (0, y + .22, 0), '#ffd0f4', .6, seg=3)
-    for i, col in enumerate(('#ff6a7a', '#ffe95c', '#7ff0a0', '#7fb6ff', '#d08bff')):
-        B('m', (.028, .028, .34), (-.08 + i * .04, y + .20, -.18), col, 1, rot=(-12 + i * 6, 0, 0))
-    T('m', .23, .02, (0, y + .22, 0), '#ffffff', .7, axis='z', seg=16)
-
-
-def cinderbrand(y):
-    S('m', (.30, .34, .30), (0, y + .10, 0), '#2a2022', seg=7)
-    for i in range(4):
-        t = i * 1.5708
-        S('m', .10, (math.cos(t) * .12, y + .12, math.sin(t) * .12), '#ff7a2f', 1, seg=6)
-        K('m', .07, .42, (math.cos(t) * .09, y + .40, math.sin(t) * .09), ('#ff6a2a', '#ffc24a')[i % 2], 1, rot=(math.sin(t) * 12, 0, -math.cos(t) * 12), seg=5)
-
-
-def gearstaff(y):
-    T('m', .20, .05, (0, y + .22, 0), '#d9a441', .1, axis='z', seg=16)
-    for i in range(8):
-        t = i * .7854
-        B('m', (.09, .09, .08), (math.cos(t) * .27, y + .22 + math.sin(t) * .27, 0), '#d9a441', rot=(0, 0, math.degrees(t)))
-    S('m', .20, (0, y + .22, 0), '#7ff4ff', 1, seg=9)
-    B('m', (.02, .16, .20), (0, y + .28, 0), '#3a2c20')
-
-
-def quillstaff(y):
-    K('m', .06, .30, (0, y + .05, 0), '#ffd166', .5, seg=6)
-    for i in range(7):
-        w = .28 - abs(i - 3) * .045
-        B('m', (w, .10, .02), (.02 + i * .018, y + .22 + i * .10, 0), ('#ffffff', '#eaf0ff')[i % 2], .3, rot=(0, 0, -16), bev=.008)
-    C('m', .018, .85, (.07, y + .45, .0), '#ffd166', e=.4, rot=(0, 0, -10), seg=5)
-    S('m', .11, (0, y - .05, 0), '#ff3f5f', 1, seg=8)
-
-
-for n_, w_, f_ in (('windreed', '#cdbb8a', windreed), ('thundermaul', '#4a3f6b', thundermaul), ('prismrod', '#f0dff0', prismrod), ('cinderbrand', '#2f2324', cinderbrand),
-                   ('gearstaff', '#8a5f2f', gearstaff), ('quillstaff', '#1d1a30', quillstaff)):
-    staff(n_, w_, f_)
 save('models_hero')
