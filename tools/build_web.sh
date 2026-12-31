@@ -46,6 +46,7 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
 ''' % head)
 P
 rm -rf build/web && mkdir -p build/web
+touch build/.gdignore   # keeps store art and old builds out of the game
 ~/.agents/bin/heavy 400 godot --headless --path . --export-release "Web" build/web/index.html
 mkdir -p build/web/music
 for f in assets/music/*.ogg; do ffmpeg -y -loglevel error -i "$f" -c:a libmp3lame -b:a 96k "build/web/music/$(basename "$f" .ogg).mp3"; done
