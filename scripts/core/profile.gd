@@ -31,7 +31,8 @@ var contracts_done := 0
 var pending_levels := 0
 var stats := {"kills": 0, "perfects": 0, "parries": 0, "deaths": 0, "events": 0, "time": 0.0, "best_chain": 0, "rift_best": 0, "casts": 0, "dodges": 0, "breaks": 0, "surges": 0}
 var tutorial := 0
-var home := Vector3(0, 0, 9)
+const START := Vector3(0, 0, 12)   # in the village, just in front of its waystone
+var home := START
 var explored := PackedByteArray()
 var started := false
 var finished := false
@@ -96,7 +97,7 @@ func reset() -> void:
 	pending_levels = 0
 	stats = {"kills": 0, "perfects": 0, "parries": 0, "deaths": 0, "events": 0, "time": 0.0, "best_chain": 0, "rift_best": 0, "casts": 0, "dodges": 0, "breaks": 0, "surges": 0}
 	tutorial = 0
-	home = Vector3(0, 0, 9)
+	home = START
 	explored = PackedByteArray()
 	explored.resize(24 * 24)
 	started = false
@@ -176,6 +177,8 @@ func from_dict(d: Dictionary) -> void:
 			ready_spell(id)
 	if d.has("home"):
 		home = Vector3(d.home[0], 0, d.home[1])
+		if home == Vector3(0, 0, 9):   # older saves could wake inside the waystone
+			home = START
 	maps = d.get("maps", {})
 	if d.has("explored"):
 		maps["0"] = d.explored

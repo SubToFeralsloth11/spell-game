@@ -778,7 +778,7 @@ func _scan_pois() -> void:
 		action = _offer(best)
 	if rift_on or P.tutorial < 3:
 		action = {}
-	if P.home == Vector3(0, 0, 9) and P.waystones.is_empty():
+	if P.home == P.START and P.waystones.is_empty():
 		P.waystones.append(G.world.poi("waystone").id)
 
 

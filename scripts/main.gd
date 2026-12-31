@@ -55,7 +55,7 @@ func _ready() -> void:
 	add_child(G.cinema)
 	G.player = Player.new()
 	add_child(G.player)
-	G.player.position = Vector3(0, G.world.ground(0, 9), 9)
+	G.player.position = Vector3(P.START.x, G.world.ground(P.START.x, P.START.z), P.START.z)
 	apply_quality()
 	Recognizer.read(PackedVector2Array([Vector2(0, 0), Vector2(50, 90), Vector2(100, 0)]), DB.SPELL_ORDER)
 	_snap_cam()
@@ -159,7 +159,7 @@ func cross(w: int) -> void:
 	G.world.load_world(w)
 	G.fx.new_ground()
 	G.hud.new_map()
-	P.home = G.world.hub + Vector3(0, 0, 9 if w == 0 else 4)
+	P.home = P.START if w == 0 else G.world.hub + Vector3(0, 0, 4)
 
 
 ## The title always shows the home village, wherever the wizard last slept.
@@ -170,7 +170,7 @@ func show_home() -> void:
 	P.world = w
 	P.home = home
 	P.fetch_map()
-	G.player.position = Vector3(0, G.world.ground(0, 9), 9)
+	G.player.position = Vector3(P.START.x, G.world.ground(P.START.x, P.START.z), P.START.z)
 	G.player.vel = Vector3.ZERO
 	G.player.rig.dress(P.outfit)
 	G.player.ground_me()
